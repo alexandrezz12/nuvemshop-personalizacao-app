@@ -183,8 +183,12 @@ export async function registerStoreScriptAndWebhooks(
 
 /**
  * Sincroniza automaticamente as variantes "Sem Personalização" e "Com Personalização (+R$ X)"
- * nos produtos da Nuvemshop quando o lojista define um aumento de valor (extraPrice > 0).
- * Assim o checkout da Nuvemshop cobra exatamente o valor acrescido!
+ * nos produtos da Nuvemshop quando o lojista salva a regra.
+ *
+ * IMPORTANTE (Regra da API Nuvemshop):
+ * 1. Atualiza cada variante existente via `PUT /products/:id/variants/:variantId` com a opção "Não"
+ * 2. Cria a variante correspondente via `POST /products/:id/variants` com a opção "Sim (+R$ X)" somando ao price e promotional_price
+ * 3. Por último, define o título da pergunta via `PUT /products/:id` em `attributes`
  */
 export async function syncPriceVariantsToNuvemshopProduct(
   storeId: string,
@@ -193,65 +197,125 @@ export async function syncPriceVariantsToNuvemshopProduct(
   rule: CustomizationRule
 ) {
   const product = await nuvemshopRequest<any>(storeId, accessToken, `/products/${productId}`);
-  const attrName = "Personalização";
+  const attrName = (rule.variantQuestionLabel || "Personalização").slice(0, 50);
   const optNo = rule.optionNoLabel || "Não";
+  const extra = Number(rule.extraPrice || 0);
   const optYes =
-    rule.extraPrice > 0
-      ? `${rule.optionYesLabel} (+R$ ${rule.extraPrice.toFixed(2).replace(".", ",")})`
+    extra > 0
+      ? `${rule.optionYesLabel} (+R$ ${extra.toFixed(2).replace(".", ",")})`
       : rule.optionYesLabel || "Sim";
 
   const existingAttributes: any[] = product.attributes || [];
-  if (existingAttributes.length >= 3) {
+  const existingVariants: any[] = product.variants || [];
+
+  // Verifica se já sincronizamos esta variante antes
+  const alreadyHasAttr = existingAttributes.some((a) => {
+    const val = (a.pt || a.es || "").toLowerCase();
+    return (
+      val === attrName.toLowerCase() ||
+      val.includes("gravação") ||
+      val.includes("personaliza")
+    );
+  });
+
+  const alreadyHasYesVariant = existingVariants.some((v) =>
+    (v.values || []).some((valObj: any) =>
+      String(valObj.pt || "")
+        .toLowerCase()
+        .includes(rule.optionYesLabel.toLowerCase())
+    )
+  );
+
+  if (alreadyHasAttr && alreadyHasYesVariant) {
+    return {
+      updated: true,
+      reason: "Variantes de personalização já estão ativas neste produto.",
+    };
+  }
+
+  if (existingAttributes.length >= 3 && !alreadyHasAttr) {
     return {
       updated: false,
       reason: "O produto já possui 3 atributos de variante (limite da Nuvemshop).",
     };
   }
 
-  const alreadyHasAttr = existingAttributes.some(
-    (a) => (a.pt || a.es || "").toLowerCase() === attrName.toLowerCase()
+  // Filtra apenas as variantes base (para evitar duplicar caso rode novamente)
+  const baseVariants = existingVariants.filter(
+    (v) =>
+      !(v.values || []).some((valObj: any) =>
+        String(valObj.pt || "")
+          .toLowerCase()
+          .includes(rule.optionYesLabel.toLowerCase())
+      )
   );
 
-  if (alreadyHasAttr) {
-    return { updated: true, reason: "Variantes de personalização já sincronizadas neste produto." };
-  }
+  for (const v of baseVariants) {
+    const currentValues: any[] = Array.isArray(v.values) ? [...v.values] : [];
+    // Mantém os valores dos atributos anteriores e define o novo atributo
+    const prefixValues = currentValues.slice(0, existingAttributes.length);
+    const valuesForNo = [...prefixValues, { pt: optNo }];
+    const valuesForYes = [...prefixValues, { pt: optYes }];
 
-  const newAttributes = [...existingAttributes, { pt: attrName }];
-  const existingVariants: any[] = product.variants || [];
-  const newVariants: any[] = [];
+    // 1. Atualiza a variante original com a opção "Não"
+    await nuvemshopRequest(
+      storeId,
+      accessToken,
+      `/products/${productId}/variants/${v.id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          values: valuesForNo,
+        }),
+      }
+    );
 
-  for (const v of existingVariants) {
-    const baseValues = v.values || [];
+    // 2. Cria a nova variante com a opção "Sim (+R$ X)" somando ao preço normal e promocional
     const basePrice = parseFloat(v.price || "0");
+    const newPrice = (basePrice + extra).toFixed(2);
 
-    // Variante 1: Não (preço base)
-    newVariants.push({
-      price: basePrice.toFixed(2),
-      stock_management: v.stock_management,
+    const newVariantPayload: Record<string, any> = {
+      price: newPrice,
+      stock_management: Boolean(v.stock_management),
       stock: v.stock,
-      weight: v.weight,
-      values: [...baseValues, { pt: optNo }],
-    });
+      weight: v.weight || "0.100",
+      values: valuesForYes,
+    };
 
-    // Variante 2: Sim (preço base + valor extra da personalização)
-    newVariants.push({
-      price: (basePrice + Number(rule.extraPrice || 0)).toFixed(2),
-      stock_management: v.stock_management,
-      stock: v.stock,
-      weight: v.weight,
-      values: [...baseValues, { pt: optYes }],
+    if (v.compare_at_price) {
+      newVariantPayload.compare_at_price = (
+        parseFloat(v.compare_at_price) + extra
+      ).toFixed(2);
+    }
+
+    if (v.promotional_price && parseFloat(v.promotional_price) > 0) {
+      newVariantPayload.promotional_price = (
+        parseFloat(v.promotional_price) + extra
+      ).toFixed(2);
+    }
+
+    await nuvemshopRequest(storeId, accessToken, `/products/${productId}/variants`, {
+      method: "POST",
+      body: JSON.stringify(newVariantPayload),
     });
   }
+
+  // 3. Atualiza o nome do atributo (Ex: "Deseja fazer gravação nas alianças?") no produto
+  const updatedAttributes = alreadyHasAttr
+    ? existingAttributes
+    : [...existingAttributes, { pt: attrName }];
 
   await nuvemshopRequest(storeId, accessToken, `/products/${productId}`, {
     method: "PUT",
     body: JSON.stringify({
-      attributes: newAttributes,
-      variants: newVariants,
+      attributes: updatedAttributes,
     }),
   });
 
-  return { updated: true, reason: "Variantes com acréscimo de valor criadas com sucesso na Nuvemshop!" };
+  return {
+    updated: true,
+    reason: "Variantes com acréscimo de valor criadas com sucesso na Nuvemshop!",
+  };
 }
 
 /**

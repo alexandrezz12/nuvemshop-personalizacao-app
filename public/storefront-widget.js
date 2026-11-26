@@ -233,8 +233,8 @@
     });
 
     function selectNativeNuvemshopVariant(wantsYes) {
-      // Se o lojista sincronizou a variante de preço na Nuvemshop, seleciona automaticamente no select nativo do tema
       var targetPrefix = wantsYes ? rule.optionYesLabel : rule.optionNoLabel;
+      // 1. Procura em <select> nativos do tema
       var selects = formEl.querySelectorAll("select");
       selects.forEach(function (sel) {
         for (var i = 0; i < sel.options.length; i++) {
@@ -243,15 +243,52 @@
               .toLowerCase()
               .indexOf(targetPrefix.toLowerCase()) !== -1
           ) {
-            sel.selectedIndex = i;
-            sel.dispatchEvent(new Event("change", { bubbles: true }));
+            if (sel.selectedIndex !== i) {
+              sel.selectedIndex = i;
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
+            }
             break;
           }
         }
       });
+
+      // 2. Procura em botões/links de variante do tema (ex: tema Recife / Amazonas / Atlantico)
+      var variantButtons = formEl.querySelectorAll(
+        "a.js-insta-variations, button.js-insta-variations, label.js-insta-variations, [data-option]"
+      );
+      variantButtons.forEach(function (btn) {
+        var txt = (btn.getAttribute("data-option") || btn.textContent || "").toLowerCase();
+        if (txt.indexOf(targetPrefix.toLowerCase()) !== -1) {
+          btn.click();
+        }
+      });
     }
 
-    function setMode(wantsYes) {
+    // Escuta também cliques nas variantes nativas do tema da Nuvemshop para abrir/fechar os campos de escrita automaticamente!
+    formEl.addEventListener("change", function (ev) {
+      var t = ev.target;
+      if (t && (t.tagName === "SELECT" || t.tagName === "INPUT")) {
+        var valText = (t.value || "").toLowerCase();
+        if (valText.indexOf(rule.optionYesLabel.toLowerCase()) !== -1) {
+          setMode(true, true);
+        } else if (valText.indexOf(rule.optionNoLabel.toLowerCase()) !== -1) {
+          setMode(false, true);
+        }
+      }
+    });
+
+    formEl.addEventListener("click", function (ev) {
+      var btn = ev.target.closest("a.js-insta-variations, button.js-insta-variations, [data-option]");
+      if (!btn) return;
+      var txt = (btn.getAttribute("data-option") || btn.textContent || "").toLowerCase();
+      if (txt.indexOf(rule.optionYesLabel.toLowerCase()) !== -1) {
+        setMode(true, true);
+      } else if (txt.indexOf(rule.optionNoLabel.toLowerCase()) !== -1) {
+        setMode(false, true);
+      }
+    });
+
+    function setMode(wantsYes, skipNativeTrigger) {
       state.wantsCustomization = wantsYes;
       if (wantsYes) {
         fieldsPanel.style.display = "block";
@@ -270,7 +307,9 @@
         btnYes.style.background = "#ffffff";
         btnYes.style.color = "#334155";
       }
-      selectNativeNuvemshopVariant(wantsYes);
+      if (!skipNativeTrigger) {
+        selectNativeNuvemshopVariant(wantsYes);
+      }
     }
 
     btnNo.addEventListener("click", function () {
