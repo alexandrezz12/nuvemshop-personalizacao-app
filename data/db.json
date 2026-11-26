@@ -1,0 +1,249 @@
+{
+  "stores": {
+    "demo-store": {
+      "storeId": "demo-store",
+      "accessToken": "",
+      "storeName": "Loja Demonstração (Pronta para Conectar Nuvemshop)",
+      "storeUrl": "https://minhaloja.lojavirtualnuvem.com.br",
+      "connectedAt": "2026-11-26T18:51:28.507Z"
+    }
+  },
+  "catalogCategories": [
+    {
+      "id": "cat-camisetas",
+      "name": "Camisetas de Time"
+    },
+    {
+      "id": "cat-aliancas",
+      "name": "Alianças e Joias"
+    },
+    {
+      "id": "cat-presentes",
+      "name": "Presentes Personalizados"
+    }
+  ],
+  "catalogProducts": [
+    {
+      "id": "prod-101",
+      "name": "Camisa Oficial Seleção 2026 - Torcedor",
+      "price": 249.9,
+      "categoryIds": [
+        "cat-camisetas"
+      ],
+      "categoryNames": [
+        "Camisetas de Time"
+      ],
+      "variantsCount": 4
+    },
+    {
+      "id": "prod-102",
+      "name": "Camisa Retrô Clássica 1994",
+      "price": 199.9,
+      "categoryIds": [
+        "cat-camisetas"
+      ],
+      "categoryNames": [
+        "Camisetas de Time"
+      ],
+      "variantsCount": 3
+    },
+    {
+      "id": "prod-201",
+      "name": "Par de Alianças Ouro 18k Anatômica 4mm",
+      "price": 1890,
+      "categoryIds": [
+        "cat-aliancas"
+      ],
+      "categoryNames": [
+        "Alianças e Joias"
+      ],
+      "variantsCount": 12
+    },
+    {
+      "id": "prod-202",
+      "name": "Aliança Prata 950 Compromisso Chanfrada",
+      "price": 289.9,
+      "categoryIds": [
+        "cat-aliancas"
+      ],
+      "categoryNames": [
+        "Alianças e Joias"
+      ],
+      "variantsCount": 10
+    }
+  ],
+  "rules": [
+    {
+      "id": "rule-camiseta-time",
+      "storeId": "demo-store",
+      "name": "Estampa Nas Costas (Camisetas de Time)",
+      "active": true,
+      "targetType": "categories",
+      "targetProductIds": [
+        "prod-101",
+        "prod-102"
+      ],
+      "targetProductNames": [
+        "Camisa Oficial Seleção 2026 - Torcedor",
+        "Camisa Retrô Clássica 1994"
+      ],
+      "targetCategoryIds": [
+        "cat-camisetas"
+      ],
+      "targetCategoryNames": [
+        "Camisetas de Time"
+      ],
+      "variantQuestionLabel": "Deseja personalizar com Nome e Número nas costas?",
+      "optionYesLabel": "Sim, quero personalizar",
+      "optionNoLabel": "Não, quero lisa (sem estampa)",
+      "extraPrice": 35,
+      "syncVariantToNuvemshop": true,
+      "showLivePreview": true,
+      "previewStyle": "jersey",
+      "fields": [
+        {
+          "id": "f-nome-costas",
+          "label": "Nome ou Frase nas Costas",
+          "placeholder": "Ex: RONALDO ou CAMPEÃO",
+          "type": "text",
+          "maxLength": 14,
+          "required": true,
+          "uppercaseOnly": true,
+          "helperText": "Máximo de 14 letras (estampado em caixa alta oficial)"
+        },
+        {
+          "id": "f-numero-costas",
+          "label": "Número da Camisa",
+          "placeholder": "Ex: 10",
+          "type": "number",
+          "maxLength": 2,
+          "required": true,
+          "helperText": "Até 2 dígitos (0 a 99)"
+        }
+      ],
+      "createdAt": "2026-11-26T18:51:28.507Z",
+      "updatedAt": "2026-11-26T18:51:28.507Z"
+    },
+    {
+      "id": "rule-gravacao-alianca",
+      "storeId": "demo-store",
+      "name": "Gravação Interna em Alianças",
+      "active": true,
+      "targetType": "categories",
+      "targetProductIds": [
+        "prod-201",
+        "prod-202"
+      ],
+      "targetProductNames": [
+        "Par de Alianças Ouro 18k Anatômica 4mm",
+        "Aliança Prata 950 Compromisso Chanfrada"
+      ],
+      "targetCategoryIds": [
+        "cat-aliancas"
+      ],
+      "targetCategoryNames": [
+        "Alianças e Joias"
+      ],
+      "variantQuestionLabel": "Deseja fazer gravação nas alianças?",
+      "optionYesLabel": "Sim, gravar nomes/data",
+      "optionNoLabel": "Não, enviar sem gravação",
+      "extraPrice": 25,
+      "syncVariantToNuvemshop": true,
+      "showLivePreview": true,
+      "previewStyle": "ring",
+      "fields": [
+        {
+          "id": "f-alianca-1",
+          "label": "Gravação da Aliança 1",
+          "placeholder": "Ex: Ana ❤️ 12/06/2026",
+          "type": "text",
+          "maxLength": 22,
+          "required": true,
+          "uppercaseOnly": false,
+          "helperText": "Até 22 caracteres (clique nos símbolos abaixo para inserir)"
+        },
+        {
+          "id": "f-alianca-2",
+          "label": "Gravação da Aliança 2 (Opcional se for unitária)",
+          "placeholder": "Ex: Lucas ❤️ 12/06/2026",
+          "type": "text",
+          "maxLength": 22,
+          "required": false,
+          "uppercaseOnly": false,
+          "helperText": "Deixe em branco caso esteja comprando apenas 1 unidade"
+        },
+        {
+          "id": "f-simbolos",
+          "label": "Adicionar Símbolo Especial na Gravação",
+          "placeholder": "",
+          "type": "symbols",
+          "required": false,
+          "options": [
+            "❤️",
+            "∞",
+            "★",
+            "💍",
+            "&",
+            "✝"
+          ],
+          "helperText": "Clique em um símbolo para inseri-lo no texto da aliança"
+        },
+        {
+          "id": "f-fonte-alianca",
+          "label": "Fonte da Gravação a Laser",
+          "placeholder": "Selecione a fonte",
+          "type": "select",
+          "required": true,
+          "options": [
+            "Cursiva Romântica (Clássica)",
+            "Serifada Elegante",
+            "Moderna Minimalista"
+          ]
+        }
+      ],
+      "createdAt": "2026-11-26T18:51:28.507Z",
+      "updatedAt": "2026-11-26T18:51:28.507Z"
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord-demo-1",
+      "storeId": "demo-store",
+      "orderId": "149201",
+      "orderNumber": "#1042",
+      "customerName": "Marcos Oliveira",
+      "productId": "prod-101",
+      "productName": "Camisa Oficial Seleção 2026 - Torcedor (Tam: G)",
+      "variantSelected": "Sim, quero personalizar (+ R$ 35,00)",
+      "ruleId": "rule-camiseta-time",
+      "ruleName": "Estampa Nas Costas (Camisetas de Time)",
+      "extraPrice": 35,
+      "values": {
+        "Nome ou Frase nas Costas": "MARCOS JR",
+        "Número da Camisa": "10"
+      },
+      "syncedToOrderNote": true,
+      "createdAt": "2026-11-26T18:16:28.507Z"
+    },
+    {
+      "id": "ord-demo-2",
+      "storeId": "demo-store",
+      "orderId": "149205",
+      "orderNumber": "#1043",
+      "customerName": "Juliana & Pedro",
+      "productId": "prod-201",
+      "productName": "Par de Alianças Ouro 18k Anatômica 4mm (Aro 16 e 21)",
+      "variantSelected": "Sim, gravar nomes/data (+ R$ 25,00)",
+      "ruleId": "rule-gravacao-alianca",
+      "ruleName": "Gravação Interna em Alianças",
+      "extraPrice": 25,
+      "values": {
+        "Gravação da Aliança 1": "Pedro ❤️ 26/11/26",
+        "Gravação da Aliança 2 (Opcional se for unitária)": "Juliana ❤️ 26/11/26",
+        "Fonte da Gravação a Laser": "Cursiva Romântica (Clássica)"
+      },
+      "syncedToOrderNote": true,
+      "createdAt": "2026-11-26T18:39:28.507Z"
+    }
+  ]
+}
