@@ -94,20 +94,42 @@
           ")</span>"
         : "";
 
+    // Verifica se o tema da Nuvemshop já está renderizando os botões nativos da variante (ex: .js-insta-variant)
+    var hasNativeVariantButtons = false;
+    var nativeOptions = formEl.querySelectorAll(
+      ".js-insta-variant, .js-variation-option option, [data-option]"
+    );
+    nativeOptions.forEach(function (el) {
+      var t = (el.getAttribute("data-option") || el.textContent || "").toLowerCase();
+      if (t.indexOf(rule.optionYesLabel.toLowerCase()) !== -1) {
+        hasNativeVariantButtons = true;
+      }
+    });
+
+    var headerButtonsHtml = hasNativeVariantButtons
+      ? '<div style="font-weight: 700; font-size: 13px; color: #0f172a; margin-bottom: 4px;">✨ Personalização (' +
+        rule.name +
+        ")</div>"
+      : '<div style="font-weight: 700; font-size: 14px; color: #1e293b; margin-bottom: 10px;">' +
+        rule.variantQuestionLabel +
+        "</div>" +
+        '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 4px;">' +
+        '  <button type="button" id="ppro-btn-no" style="padding: 10px 12px; border-radius: 8px; border: 2px solid #0050c8; background: #f0f5ff; color: #0050c8; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s;">' +
+        rule.optionNoLabel +
+        "  </button>" +
+        '  <button type="button" id="ppro-btn-yes" style="padding: 10px 12px; border-radius: 8px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #334155; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s;">' +
+        rule.optionYesLabel +
+        extraBadge +
+        "  </button>" +
+        "</div>";
+
     container.innerHTML =
-      '<div style="font-weight: 700; font-size: 14px; color: #1e293b; margin-bottom: 10px;">' +
-      rule.variantQuestionLabel +
-      "</div>" +
-      '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 4px;">' +
-      '  <button type="button" id="ppro-btn-no" style="padding: 10px 12px; border-radius: 8px; border: 2px solid #0050c8; background: #f0f5ff; color: #0050c8; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s;">' +
-      rule.optionNoLabel +
-      "  </button>" +
-      '  <button type="button" id="ppro-btn-yes" style="padding: 10px 12px; border-radius: 8px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #334155; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s;">' +
-      rule.optionYesLabel +
-      extraBadge +
-      "  </button>" +
-      "</div>" +
-      '<div id="ppro-fields-panel" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed #cbd5e1;"></div>';
+      headerButtonsHtml +
+      '<div id="ppro-fields-panel" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1;"></div>';
+
+    if (hasNativeVariantButtons) {
+      container.style.display = "none";
+    }
 
     // Insere antes do botão de Comprar da Nuvemshop
     var submitBtn =
@@ -254,7 +276,7 @@
 
       // 2. Procura em botões/links de variante do tema (ex: tema Recife / Amazonas / Atlantico)
       var variantButtons = formEl.querySelectorAll(
-        "a.js-insta-variations, button.js-insta-variations, label.js-insta-variations, [data-option]"
+        "a.js-insta-variant, a.js-insta-variations, button.js-insta-variations, label.js-insta-variations, [data-option]"
       );
       variantButtons.forEach(function (btn) {
         var txt = (btn.getAttribute("data-option") || btn.textContent || "").toLowerCase();
@@ -278,7 +300,7 @@
     });
 
     formEl.addEventListener("click", function (ev) {
-      var btn = ev.target.closest("a.js-insta-variations, button.js-insta-variations, [data-option]");
+      var btn = ev.target.closest("a.js-insta-variant, a.js-insta-variations, button.js-insta-variations, [data-option]");
       if (!btn) return;
       var txt = (btn.getAttribute("data-option") || btn.textContent || "").toLowerCase();
       if (txt.indexOf(rule.optionYesLabel.toLowerCase()) !== -1) {
@@ -290,35 +312,46 @@
 
     function setMode(wantsYes, skipNativeTrigger) {
       state.wantsCustomization = wantsYes;
+      if (hasNativeVariantButtons) {
+        container.style.display = wantsYes ? "block" : "none";
+      }
       if (wantsYes) {
         fieldsPanel.style.display = "block";
-        btnYes.style.border = "2px solid #0050c8";
-        btnYes.style.background = "#f0f5ff";
-        btnYes.style.color = "#0050c8";
-        btnNo.style.border = "1.5px solid #cbd5e1";
-        btnNo.style.background = "#ffffff";
-        btnNo.style.color = "#334155";
+        if (btnYes && btnNo) {
+          btnYes.style.border = "2px solid #0050c8";
+          btnYes.style.background = "#f0f5ff";
+          btnYes.style.color = "#0050c8";
+          btnNo.style.border = "1.5px solid #cbd5e1";
+          btnNo.style.background = "#ffffff";
+          btnNo.style.color = "#334155";
+        }
       } else {
         fieldsPanel.style.display = "none";
-        btnNo.style.border = "2px solid #0050c8";
-        btnNo.style.background = "#f0f5ff";
-        btnNo.style.color = "#0050c8";
-        btnYes.style.border = "1.5px solid #cbd5e1";
-        btnYes.style.background = "#ffffff";
-        btnYes.style.color = "#334155";
+        if (btnYes && btnNo) {
+          btnNo.style.border = "2px solid #0050c8";
+          btnNo.style.background = "#f0f5ff";
+          btnNo.style.color = "#0050c8";
+          btnYes.style.border = "1.5px solid #cbd5e1";
+          btnYes.style.background = "#ffffff";
+          btnYes.style.color = "#334155";
+        }
       }
       if (!skipNativeTrigger) {
         selectNativeNuvemshopVariant(wantsYes);
       }
     }
 
-    btnNo.addEventListener("click", function () {
-      setMode(false);
-    });
+    if (btnNo) {
+      btnNo.addEventListener("click", function () {
+        setMode(false);
+      });
+    }
 
-    btnYes.addEventListener("click", function () {
-      setMode(true);
-    });
+    if (btnYes) {
+      btnYes.addEventListener("click", function () {
+        setMode(true);
+      });
+    }
 
     // Intercepta o envio ao carrinho para validar campos obrigatórios e salvar a personalização
     formEl.addEventListener("submit", function (e) {
