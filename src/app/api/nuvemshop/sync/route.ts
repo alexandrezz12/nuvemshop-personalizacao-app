@@ -15,6 +15,25 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const db = getDb();
 
+    if (body.action === "disconnect_store") {
+      const targetStoreId = body.storeId;
+      if (targetStoreId && db.stores[targetStoreId]) {
+        delete db.stores[targetStoreId];
+      } else {
+        // Remove todas as lojas conectadas (exceto a demo-store)
+        for (const k of Object.keys(db.stores)) {
+          if (k !== "demo-store") {
+            delete db.stores[k];
+          }
+        }
+      }
+      saveDb(db);
+      return NextResponse.json({
+        success: true,
+        message: "Loja desconectada com sucesso! Agora você pode reinstalar.",
+      });
+    }
+
     if (body.action === "manual_connect") {
       const { storeId, accessToken, storeName } = body;
       if (!storeId || !accessToken) {

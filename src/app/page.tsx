@@ -461,6 +461,27 @@ export default function PersonalizaProApp() {
     }
   }
 
+  async function handleDisconnectStore(storeIdToDisconnect?: string) {
+    try {
+      const res = await fetch("/api/nuvemshop/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "disconnect_store",
+          storeId: storeIdToDisconnect,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      await loadAllData();
+      showNotification(
+        "Loja desconectada do App! Clique em 'Conectar / Reinstalar Loja (1 Clique)' para reinstalar."
+      );
+    } catch (err: any) {
+      showNotification(err.message, "error");
+    }
+  }
+
   async function handleManualConnect(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -544,10 +565,31 @@ export default function PersonalizaProApp() {
 
           <div className="flex items-center gap-3">
             {connectedRealStore ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Conectado: {connectedRealStore.storeName} (#{connectedRealStore.storeId})
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Conectado: {connectedRealStore.storeName} (#{connectedRealStore.storeId})
+                </span>
+                <a
+                  href={`https://www.nuvemshop.com.br/apps/${appId}/authorize`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 transition"
+                  title="Reautorizar e reinstalar o app na Nuvemshop"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Reinstalar
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleDisconnectStore(connectedRealStore.storeId)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition"
+                  title="Desconectar / Desinstalar loja atual"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Desinstalar
+                </button>
+              </div>
             ) : (
               <a
                 href={`https://www.nuvemshop.com.br/apps/${appId}/authorize`}
@@ -1911,7 +1953,7 @@ export default function PersonalizaProApp() {
                 ))}
               </div>
 
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <a
                   href={`https://www.nuvemshop.com.br/apps/${appId}/authorize`}
                   target="_blank"
@@ -1919,8 +1961,19 @@ export default function PersonalizaProApp() {
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-nuvem-500 hover:bg-nuvem-600 text-white font-bold text-xs sm:text-sm shadow-sm transition"
                 >
                   <ExternalLink className="w-4 h-4" />
-                  Iniciar Instalação OAuth na Nuvemshop (App 23812)
+                  Instalar / Reinstalar OAuth na Nuvemshop (App 23812)
                 </a>
+
+                {connectedRealStore && (
+                  <button
+                    type="button"
+                    onClick={() => handleDisconnectStore(connectedRealStore.storeId)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm shadow-sm transition"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Desinstalar / Desconectar Loja (#{connectedRealStore.storeId})
+                  </button>
+                )}
               </div>
             </div>
 
