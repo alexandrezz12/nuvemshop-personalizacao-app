@@ -1,29 +1,39 @@
 /**
  * PersonalizaPro - Storefront Widget Oficial para Nuvemshop (App ID: 23812)
- * Compatível com todos os temas Nuvemshop (incluindo Recife, Amazonas, Atlantico, Rio, Simple, etc.)
- *
- * Como funciona:
- * 1. Detecta o produto atual (`LS.product.id`) e a loja (`LS.store.id`).
- * 2. Busca a regra de personalização ativa na API do PersonalizaPro.
- * 3. Se o produto JÁ possui os botões nativos da variante (ex: "Deseja fazer gravação nas alianças?"),
- *    conecta-se diretamente aos botões nativos do tema! Quando o cliente clica em "Sim", abre
- *    imediatamente os campos de escrita (Gravação 1, Gravação 2, Símbolos, Fonte, ou Nome/Número da Camisa).
- * 4. Se o produto ainda não tiver os botões nativos, renderiza o seletor Sim/Não completo.
+ * Compatível com o CDN da Nuvemshop (apps-scripts.tiendanube.com) e todos os temas (Recife, Amazonas, etc.)
  */
 (function () {
   "use strict";
 
+  var VERCEL_APP_URL = "https://nuvemshop-personalizacao-app-mu.vercel.app";
+
   var currentScript =
     document.currentScript ||
-    document.querySelector('script[src*="storefront-widget.js"]');
-  var scriptUrl = currentScript ? new URL(currentScript.src) : null;
-  var APP_BASE_URL = scriptUrl
-    ? scriptUrl.origin
-    : "https://nuvemshop-personalizacao-app-mu.vercel.app";
+    document.querySelector('script[src*="storefront-widget.js"]') ||
+    document.querySelector('script[src*="personalis-script"]');
+
+  var scriptUrl = null;
+  try {
+    scriptUrl = currentScript && currentScript.src ? new URL(currentScript.src) : null;
+  } catch (e) {}
+
+  // IMPORTANTE: Quando o script roda pelo CDN da Nuvemshop (apps-scripts.tiendanube.com),
+  // a API deve continuar apontando para o servidor da Vercel!
+  var APP_BASE_URL = VERCEL_APP_URL;
+  if (
+    scriptUrl &&
+    scriptUrl.origin &&
+    scriptUrl.origin.indexOf("tiendanube.com") === -1 &&
+    scriptUrl.origin.indexOf("mitiendanube.com") === -1 &&
+    scriptUrl.origin.indexOf("nuvemshop.com") === -1
+  ) {
+    APP_BASE_URL = scriptUrl.origin;
+  }
 
   function initWidget() {
     var LS_OBJ = window.LS || {};
     var storeId =
+      (scriptUrl && scriptUrl.searchParams.get("store")) ||
       (scriptUrl && scriptUrl.searchParams.get("store_id")) ||
       (LS_OBJ.store && String(LS_OBJ.store.id)) ||
       "8509530";
@@ -69,6 +79,60 @@
     });
   }
 
+  function isYesOptionText(txt, rule) {
+    var lower = String(txt || "").toLowerCase().trim();
+    var ruleYes = String((rule && rule.optionYesLabel) || "sim").toLowerCase().trim();
+    return (
+      lower.indexOf(ruleYes) !== -1 ||
+      lower.indexOf("sim, gravar") !== -1 ||
+      lower.indexOf("sim, quero") !== -1 ||
+      lower.indexOf("(+r$") !== -1 ||
+      lower === "sim"
+    );
+  }
+
+  function isNoOptionText(txt, rule) {
+    var lower = String(txt || "").toLowerCase().trim();
+    var ruleNo = String((rule && rule.optionNoLabel) || "não").toLowerCase().trim();
+    return (
+      lower.indexOf(ruleNo) !== -1 ||
+      lower.indexOf("não, enviar") !== -1 ||
+      lower.indexOf("nao, enviar") !== -1 ||
+      lower.indexOf("não, sem") !== -1 ||
+      lower.indexOf("não, quero") !== -1 ||
+      lower === "não" ||
+      lower === "nao"
+    );
+  }
+
+  function checkIfNativeYesIsCurrentlySelected(formEl, rule) {
+    // 1. Verifica botões .js-insta-variant.selected
+    var selectedBtns = formEl.querySelectorAll(
+      "a.js-insta-variant.selected, button.js-insta-variant.selected, .btn-variant.selected"
+    );
+    for (var i = 0; i < selectedBtns.length; i++) {
+      var t =
+        selectedBtns[i].getAttribute("data-option") ||
+        selectedBtns[i].textContent ||
+        "";
+      if (isYesOptionText(t, rule)) return true;
+    }
+
+    // 2. Verifica <select class="js-variation-option">
+    var selects = formEl.querySelectorAll("select.js-variation-option, select[name^='variation']");
+    for (var j = 0; j < selects.length; j++) {
+      if (isYesOptionText(selects[j].value, rule)) return true;
+    }
+
+    // 3. Verifica label .js-insta-variation-label
+    var labels = formEl.querySelectorAll(".js-insta-variation-label");
+    for (var k = 0; k < labels.length; k++) {
+      if (isYesOptionText(labels[k].textContent, rule)) return true;
+    }
+
+    return false;
+  }
+
   function mountCustomizationWidget(formEl, rule, storeId, productId) {
     if (document.getElementById("personalizapro-widget-root")) return;
 
@@ -78,35 +142,28 @@
       lastFocusedTextInput: null,
     };
 
-    // Verifica se o tema da Nuvemshop (ex: Recife) já está exibindo os botões nativos da variante Sim/Não
     var nativeVariantButtons = formEl.querySelectorAll(
-      "a.js-insta-variant, button.js-insta-variant, [data-option]"
+      "a.js-insta-variant, button.js-insta-variant, .btn-variant, [data-option]"
     );
     var hasNativeVariantSelector = false;
-    var initialNativeYesSelected = false;
 
     nativeVariantButtons.forEach(function (btn) {
-      var optText = (
-        btn.getAttribute("data-option") ||
-        btn.textContent ||
-        ""
-      ).toLowerCase();
-      if (
-        optText.indexOf(rule.optionYesLabel.toLowerCase()) !== -1 ||
-        optText.indexOf("sim, gravar") !== -1 ||
-        optText.indexOf("sim, quero") !== -1
-      ) {
+      var optText =
+        btn.getAttribute("data-option") || btn.textContent || "";
+      if (isYesOptionText(optText, rule)) {
         hasNativeVariantSelector = true;
-        if (btn.classList.contains("selected")) {
-          initialNativeYesSelected = true;
-        }
       }
     });
+
+    var initialNativeYesSelected = checkIfNativeYesIsCurrentlySelected(
+      formEl,
+      rule
+    );
 
     var container = document.createElement("div");
     container.id = "personalizapro-widget-root";
     container.style.cssText =
-      "margin: 14px 0 18px 0; font-family: inherit; clear: both;";
+      "margin: 14px 0 18px 0; font-family: inherit; clear: both; width: 100%;";
 
     var extraBadge =
       rule.extraPrice > 0
@@ -115,7 +172,6 @@
           ")</span>"
         : "";
 
-    // Se o tema já renderiza os botões Sim/Não nativos, criamos apenas o painel dos campos de escrita!
     if (hasNativeVariantSelector) {
       container.innerHTML =
         '<div id="ppro-fields-panel" style="display: none; padding: 16px; border: 1.5px solid #1e293b; border-radius: 10px; background: #f8fafc; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">' +
@@ -146,17 +202,18 @@
         "</div>";
     }
 
-    // Posiciona logo após o grupo de variantes (`.js-product-variants`) ou antes do botão Comprar
-    var variantsWrapper = formEl.querySelector(".js-product-variants");
+    var variantsGroup =
+      formEl.querySelector(".js-product-variants") ||
+      formEl.querySelector(".js-product-variants-group");
     var submitBtn =
       formEl.querySelector(".js-prod-submit-form") ||
       formEl.querySelector('input[type="submit"]') ||
       formEl.querySelector('button[type="submit"]');
 
-    if (variantsWrapper && variantsWrapper.parentNode) {
-      variantsWrapper.parentNode.insertBefore(
+    if (variantsGroup && variantsGroup.parentNode) {
+      variantsGroup.parentNode.insertBefore(
         container,
-        variantsWrapper.nextSibling
+        variantsGroup.nextSibling
       );
     } else if (submitBtn && submitBtn.parentNode) {
       submitBtn.parentNode.insertBefore(container, submitBtn);
@@ -167,7 +224,6 @@
     var fieldsPanel = container.querySelector("#ppro-fields-panel");
     var fieldsList = container.querySelector("#ppro-fields-list");
 
-    // Cria cada campo configurado pelo lojista (ex: Gravação Aliança 1, Aliança 2, Símbolos, Fonte, Nome/Número)
     rule.fields.forEach(function (field) {
       var wrapper = document.createElement("div");
       wrapper.style.cssText = "margin-bottom: 12px;";
@@ -304,34 +360,23 @@
       }
     }
 
-    // Se já veio com a variante "Sim" selecionada ao carregar a página, mostra os campos
     if (initialNativeYesSelected) {
       setMode(true);
     }
 
-    // Escuta cliques nos botões nativos de variante do tema Nuvemshop (`.js-insta-variant` e `<select class="js-variation-option">`)
+    // Monitora cliques e mudanças nas variantes nativas do tema
     document.addEventListener("click", function (ev) {
       var btn =
         ev.target &&
         ev.target.closest &&
-        ev.target.closest("a.js-insta-variant, button.js-insta-variant, [data-option]");
+        ev.target.closest(
+          "a.js-insta-variant, button.js-insta-variant, .btn-variant, [data-option]"
+        );
       if (!btn) return;
-      var txt = (
-        btn.getAttribute("data-option") ||
-        btn.textContent ||
-        ""
-      ).toLowerCase();
-      if (
-        txt.indexOf(rule.optionYesLabel.toLowerCase()) !== -1 ||
-        txt.indexOf("sim, gravar") !== -1 ||
-        txt.indexOf("sim, quero") !== -1
-      ) {
+      var txt = btn.getAttribute("data-option") || btn.textContent || "";
+      if (isYesOptionText(txt, rule)) {
         setMode(true);
-      } else if (
-        txt.indexOf(rule.optionNoLabel.toLowerCase()) !== -1 ||
-        txt.indexOf("não, enviar") !== -1 ||
-        txt.indexOf("não, sem") !== -1
-      ) {
+      } else if (isNoOptionText(txt, rule)) {
         setMode(false);
       }
     });
@@ -339,16 +384,10 @@
     formEl.addEventListener("change", function (ev) {
       var t = ev.target;
       if (t && t.tagName === "SELECT") {
-        var valText = (t.value || "").toLowerCase();
-        if (
-          valText.indexOf(rule.optionYesLabel.toLowerCase()) !== -1 ||
-          valText.indexOf("sim, gravar") !== -1
-        ) {
+        var valText = t.value || "";
+        if (isYesOptionText(valText, rule)) {
           setMode(true);
-        } else if (
-          valText.indexOf(rule.optionNoLabel.toLowerCase()) !== -1 ||
-          valText.indexOf("não, enviar") !== -1
-        ) {
+        } else if (isNoOptionText(valText, rule)) {
           setMode(false);
         }
       }
@@ -365,7 +404,6 @@
       });
     }
 
-    // Valida e envia os textos digitados quando o cliente clica em "Comprar"
     var submitHandler = function (e) {
       if (!state.wantsCustomization) return;
 
