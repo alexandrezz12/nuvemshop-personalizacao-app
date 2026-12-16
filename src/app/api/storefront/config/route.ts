@@ -19,6 +19,11 @@ export async function GET(req: NextRequest) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  const categoryNamesParam = searchParams.get("category_names") || "";
+  const categoryNames = categoryNamesParam
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
 
   const db = getDb();
   const activeRules = db.rules.filter((r) => r.active);
@@ -40,6 +45,14 @@ export async function GET(req: NextRequest) {
         if (
           cats.length > 0 &&
           cats.some((cId) => rule.targetCategoryIds.includes(String(cId)))
+        ) {
+          return true;
+        }
+        if (
+          categoryNames.length > 0 &&
+          (rule.targetCategoryNames || []).some((n) =>
+            categoryNames.includes(n.trim().toLowerCase())
+          )
         ) {
           return true;
         }

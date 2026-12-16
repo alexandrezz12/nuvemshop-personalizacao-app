@@ -180,11 +180,25 @@
     if (entryCatId) detectedCategoryIds.push(entryCatId);
 
     var detectedVariantQuestion = "";
-    var formLabels = productForm.querySelectorAll("label.form-label");
+    var formLabels = productForm.querySelectorAll("label.form-label, label");
     formLabels.forEach(function (lbl) {
       var t = (lbl.textContent || "").toLowerCase();
-      if (t.indexOf("personaliza") !== -1 || t.indexOf("grava") !== -1) {
+      if (
+        t.indexOf("personaliza") !== -1 ||
+        t.indexOf("grava") !== -1 ||
+        t.indexOf("estampa") !== -1 ||
+        t.indexOf("nome") !== -1
+      ) {
         detectedVariantQuestion = lbl.textContent.trim();
+      }
+    });
+
+    // Extrai nomes das categorias no breadcrumb da página (ex: "CAMISETA DE TIME")
+    var breadcrumbNames = [];
+    document.querySelectorAll(".breadcrumbs a, .breadcrumb a, nav[aria-label*='bread'] a").forEach(function (a) {
+      var txt = (a.textContent || "").trim();
+      if (txt && txt.toLowerCase() !== "início" && txt.toLowerCase() !== "inicio") {
+        breadcrumbNames.push(txt);
       }
     });
 
@@ -197,6 +211,9 @@
 
     if (detectedCategoryIds.length > 0) {
       queryUrl += "&category_ids=" + encodeURIComponent(detectedCategoryIds.join(","));
+    }
+    if (breadcrumbNames.length > 0) {
+      queryUrl += "&category_names=" + encodeURIComponent(breadcrumbNames.join(","));
     }
     if (detectedVariantQuestion) {
       queryUrl += "&variant_question=" + encodeURIComponent(detectedVariantQuestion);
