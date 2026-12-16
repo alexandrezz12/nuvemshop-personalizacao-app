@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CustomizationRule, getDb, saveDb } from "@/lib/db";
+import { CustomizationRule, getDb, saveDb, VariantOptionConfig } from "@/lib/db";
 import { syncPriceVariantsToNuvemshopProduct } from "@/lib/nuvemshop";
 
 export async function GET() {
@@ -22,6 +22,33 @@ export async function POST(req: NextRequest) {
     const activeStoreId =
       Object.keys(db.stores).find((id) => id !== "demo-store") || "demo-store";
 
+    // Normaliza as múltiplas opções de variante (ex: Sem personalização, Pequena +R$ 30, Grande +R$ 50)
+    const rawOptions: VariantOptionConfig[] =
+      Array.isArray(body.variantOptions) && body.variantOptions.length > 0
+        ? body.variantOptions.map((o: any, idx: number) => ({
+            id: o.id || `opt-${Date.now()}-${idx}`,
+            label: String(o.label || "").trim() || (o.opensFields ? "Sim" : "Não"),
+            extraPrice: Math.max(0, Number(o.extraPrice || 0)),
+            opensFields: Boolean(o.opensFields),
+          }))
+        : [
+            {
+              id: "opt-no",
+              label: body.optionNoLabel || "Não",
+              extraPrice: 0,
+              opensFields: false,
+            },
+            {
+              id: "opt-yes",
+              label: body.optionYesLabel || "Sim",
+              extraPrice: Math.max(0, Number(body.extraPrice || 0)),
+              opensFields: true,
+            },
+          ];
+
+    const firstNoOpt = rawOptions.find((o) => !o.opensFields) || rawOptions[0];
+    const firstYesOpt = rawOptions.find((o) => o.opensFields) || rawOptions[rawOptions.length - 1];
+
     const newRule: CustomizationRule = {
       id: body.id || `rule-${Date.now()}`,
       storeId: body.storeId || activeStoreId,
@@ -34,9 +61,10 @@ export async function POST(req: NextRequest) {
       targetCategoryNames: body.targetCategoryNames || [],
       variantQuestionLabel:
         body.variantQuestionLabel || "Deseja personalizar este produto?",
-      optionYesLabel: body.optionYesLabel || "Sim",
-      optionNoLabel: body.optionNoLabel || "Não",
-      extraPrice: Number(body.extraPrice || 0),
+      variantOptions: rawOptions,
+      optionYesLabel: firstYesOpt?.label || body.optionYesLabel || "Sim",
+      optionNoLabel: firstNoOpt?.label || body.optionNoLabel || "Não",
+      extraPrice: Number(firstYesOpt?.extraPrice ?? body.extraPrice ?? 0),
       syncVariantToNuvemshop: body.syncVariantToNuvemshop ?? true,
       showLivePreview: body.showLivePreview ?? true,
       previewStyle: body.previewStyle || "minimal",

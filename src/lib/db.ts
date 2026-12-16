@@ -15,6 +15,13 @@ export interface CustomFieldConfig {
   uppercaseOnly?: boolean;
 }
 
+export interface VariantOptionConfig {
+  id: string;
+  label: string; // Ex: "Não, quero lisa", "Personalização Pequena", "Personalização Grande"
+  extraPrice: number; // Ex: 0, 30.00, 50.00
+  opensFields: boolean; // Se true, abre os campos de personalização ao selecionar esta opção
+}
+
 export interface CustomizationRule {
   id: string;
   storeId: string;
@@ -28,18 +35,46 @@ export interface CustomizationRule {
   targetCategoryNames: string[];
   // Configuração da pergunta da variante que aparece para o cliente
   variantQuestionLabel: string; // Ex: "Deseja fazer gravação?" ou "Personalizar Camiseta?"
+  // Múltiplas opções de variante com valores individuais (Ex: Sem estampa R$ 0, Pequena +R$ 30, Grande +R$ 50)
+  variantOptions?: VariantOptionConfig[];
+  // Campos legados mantidos para retrocompatibilidade
   optionYesLabel: string; // Ex: "Sim, quero personalizar"
   optionNoLabel: string; // Ex: "Não, sem personalização"
-  // Valor adicional quando o cliente escolhe "Sim"
   extraPrice: number; // Ex: 25.00
-  syncVariantToNuvemshop: boolean; // Se true, cria/sincroniza a propriedade de variante com preço extra no produto Nuvemshop
+  syncVariantToNuvemshop: boolean; // Se true, cria/sincroniza as variantes com preço extra no produto Nuvemshop
   // Preview visual ao vivo para o cliente
   showLivePreview: boolean;
   previewStyle: "jersey" | "ring" | "minimal";
-  // Campos que abrem quando o cliente seleciona "Sim"
+  // Campos que abrem quando o cliente seleciona uma opção com opensFields=true
   fields: CustomFieldConfig[];
   createdAt: string;
   updatedAt: string;
+}
+
+export function getRuleVariantOptions(rule: CustomizationRule): VariantOptionConfig[] {
+  if (Array.isArray(rule.variantOptions) && rule.variantOptions.length > 0) {
+    return rule.variantOptions.map((opt, idx) => ({
+      id: opt.id || `opt-${idx}`,
+      label: opt.label || (opt.opensFields ? "Sim" : "Não"),
+      extraPrice: Number(opt.extraPrice || 0),
+      opensFields: Boolean(opt.opensFields),
+    }));
+  }
+
+  return [
+    {
+      id: "opt-no",
+      label: rule.optionNoLabel || "Não",
+      extraPrice: 0,
+      opensFields: false,
+    },
+    {
+      id: "opt-yes",
+      label: rule.optionYesLabel || "Sim",
+      extraPrice: Number(rule.extraPrice || 0),
+      opensFields: true,
+    },
+  ];
 }
 
 export interface StoreSession {
@@ -158,10 +193,30 @@ const DEFAULT_DB: DatabaseSchema = {
       targetProductNames: ["Camisa Oficial Seleção 2026 - Torcedor", "Camisa Retrô Clássica 1994"],
       targetCategoryIds: ["cat-camisetas"],
       targetCategoryNames: ["Camisetas de Time"],
-      variantQuestionLabel: "Deseja personalizar com Nome e Número nas costas?",
-      optionYesLabel: "Sim, quero personalizar",
+      variantQuestionLabel: "Deseja personalizar sua camiseta?",
+      variantOptions: [
+        {
+          id: "opt-camisa-nao",
+          label: "Não, quero lisa (sem estampa)",
+          extraPrice: 0,
+          opensFields: false,
+        },
+        {
+          id: "opt-camisa-pequena",
+          label: "Personalização Pequena",
+          extraPrice: 30.0,
+          opensFields: true,
+        },
+        {
+          id: "opt-camisa-grande",
+          label: "Personalização Grande",
+          extraPrice: 50.0,
+          opensFields: true,
+        },
+      ],
+      optionYesLabel: "Personalização Pequena",
       optionNoLabel: "Não, quero lisa (sem estampa)",
-      extraPrice: 35.0,
+      extraPrice: 30.0,
       syncVariantToNuvemshop: true,
       showLivePreview: true,
       previewStyle: "jersey",
@@ -246,6 +301,20 @@ const DEFAULT_DB: DatabaseSchema = {
       targetCategoryIds: ["cat-aliancas", "42115750", "42126657"],
       targetCategoryNames: ["Alianças em Prata 950", "Alianças Ouro 18K"],
       variantQuestionLabel: "Deseja fazer gravação nas alianças?",
+      variantOptions: [
+        {
+          id: "opt-alianca-nao",
+          label: "Não, enviar sem gravação",
+          extraPrice: 0,
+          opensFields: false,
+        },
+        {
+          id: "opt-alianca-sim",
+          label: "Sim, gravar nomes/data",
+          extraPrice: 25.0,
+          opensFields: true,
+        },
+      ],
       optionYesLabel: "Sim, gravar nomes/data",
       optionNoLabel: "Não, enviar sem gravação",
       extraPrice: 25.0,

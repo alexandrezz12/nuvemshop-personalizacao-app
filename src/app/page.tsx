@@ -30,6 +30,7 @@ import type {
   FieldType,
   OrderCustomizationRecord,
   StoreSession,
+  VariantOptionConfig,
 } from "@/lib/db";
 
 function formatBRL(value: number) {
@@ -37,6 +38,37 @@ function formatBRL(value: number) {
     style: "currency",
     currency: "BRL",
   });
+}
+
+function getNormalizedOptions(rule: CustomizationRule | null | undefined): VariantOptionConfig[] {
+  if (!rule) return [];
+  if (Array.isArray(rule.variantOptions) && rule.variantOptions.length > 0) {
+    return rule.variantOptions;
+  }
+  return [
+    {
+      id: "opt-no",
+      label: rule.optionNoLabel || "Não",
+      extraPrice: 0,
+      opensFields: false,
+    },
+    {
+      id: "opt-yes",
+      label: rule.optionYesLabel || "Sim",
+      extraPrice: Number(rule.extraPrice || 0),
+      opensFields: true,
+    },
+  ];
+}
+
+function formatRulePriceRange(rule: CustomizationRule): string {
+  const opts = getNormalizedOptions(rule);
+  const paid = opts.map((o) => Number(o.extraPrice || 0)).filter((p) => p > 0);
+  if (paid.length === 0) return "Grátis";
+  const min = Math.min(...paid);
+  const max = Math.max(...paid);
+  if (min === max) return `+ ${formatBRL(min)}`;
+  return `+ ${formatBRL(min)} a + ${formatBRL(max)}`;
 }
 
 export default function PersonalizaProApp() {
@@ -62,7 +94,7 @@ export default function PersonalizaProApp() {
   // Estado do Simulador da Loja Virtual (Visão do Cliente Final)
   const [simProductId, setSimProductId] = useState<string>("prod-101");
   const [simBaseSize, setSimBaseSize] = useState<string>("G");
-  const [simWantsCustomization, setSimWantsCustomization] = useState<boolean>(true);
+  const [simSelectedOptionId, setSimSelectedOptionId] = useState<string>("");
   const [simFieldValues, setSimFieldValues] = useState<Record<string, string>>({});
   const [simCustomerName, setSimCustomerName] = useState<string>("Cliente Teste");
   const [simSubmittingOrder, setSimSubmittingOrder] = useState<boolean>(false);
@@ -147,10 +179,30 @@ export default function PersonalizaProApp() {
         ],
         targetCategoryIds: ["cat-camisetas"],
         targetCategoryNames: ["Camisetas de Time"],
-        variantQuestionLabel: "Deseja personalizar com Nome e Número nas costas?",
-        optionYesLabel: "Sim, quero personalizar",
+        variantQuestionLabel: "Deseja personalizar sua camiseta?",
+        variantOptions: [
+          {
+            id: `opt-${Date.now()}-no`,
+            label: "Não, quero lisa (sem estampa)",
+            extraPrice: 0,
+            opensFields: false,
+          },
+          {
+            id: `opt-${Date.now()}-peq`,
+            label: "Personalização Pequena",
+            extraPrice: 30.0,
+            opensFields: true,
+          },
+          {
+            id: `opt-${Date.now()}-grd`,
+            label: "Personalização Grande",
+            extraPrice: 50.0,
+            opensFields: true,
+          },
+        ],
+        optionYesLabel: "Personalização Pequena",
         optionNoLabel: "Não, quero lisa (sem estampa)",
-        extraPrice: 35.0,
+        extraPrice: 30.0,
         syncVariantToNuvemshop: true,
         showLivePreview: true,
         previewStyle: "jersey",
@@ -193,7 +245,27 @@ export default function PersonalizaProApp() {
         targetCategoryIds: ["cat-aliancas"],
         targetCategoryNames: ["Alianças e Joias"],
         variantQuestionLabel: "Deseja fazer gravação nas alianças?",
-        optionYesLabel: "Sim, quero gravar",
+        variantOptions: [
+          {
+            id: `opt-${Date.now()}-no`,
+            label: "Não, sem gravação",
+            extraPrice: 0,
+            opensFields: false,
+          },
+          {
+            id: `opt-${Date.now()}-int`,
+            label: "Sim, gravação interna",
+            extraPrice: 25.0,
+            opensFields: true,
+          },
+          {
+            id: `opt-${Date.now()}-ext`,
+            label: "Sim, gravação interna + externa",
+            extraPrice: 45.0,
+            opensFields: true,
+          },
+        ],
+        optionYesLabel: "Sim, gravação interna",
         optionNoLabel: "Não, sem gravação",
         extraPrice: 25.0,
         syncVariantToNuvemshop: true,
@@ -257,9 +329,29 @@ export default function PersonalizaProApp() {
         targetCategoryIds: [],
         targetCategoryNames: [],
         variantQuestionLabel: "Deseja personalizar este produto?",
-        optionYesLabel: "Sim",
-        optionNoLabel: "Não",
-        extraPrice: 15.0,
+        variantOptions: [
+          {
+            id: `opt-${Date.now()}-no`,
+            label: "Não, sem personalização",
+            extraPrice: 0,
+            opensFields: false,
+          },
+          {
+            id: `opt-${Date.now()}-p`,
+            label: "Personalização Pequena",
+            extraPrice: 30.0,
+            opensFields: true,
+          },
+          {
+            id: `opt-${Date.now()}-g`,
+            label: "Personalização Grande",
+            extraPrice: 50.0,
+            opensFields: true,
+          },
+        ],
+        optionYesLabel: "Personalização Pequena",
+        optionNoLabel: "Não, sem personalização",
+        extraPrice: 30.0,
         syncVariantToNuvemshop: true,
         showLivePreview: true,
         previewStyle: "minimal",
@@ -361,6 +453,61 @@ export default function PersonalizaProApp() {
     });
   }
 
+  function addVariantOptionToRule() {
+    if (!editingRule) return;
+    const currentOpts = getNormalizedOptions(editingRule);
+    const newOpt: VariantOptionConfig = {
+      id: `opt-${Date.now()}`,
+      label: `Personalização Especial #${currentOpts.length}`,
+      extraPrice: 50.0,
+      opensFields: true,
+    };
+    const nextOpts = [...currentOpts, newOpt];
+    setEditingRule({
+      ...editingRule,
+      variantOptions: nextOpts,
+    });
+  }
+
+  function updateVariantOptionInRule(
+    optId: string,
+    patch: Partial<VariantOptionConfig>
+  ) {
+    if (!editingRule) return;
+    const currentOpts = getNormalizedOptions(editingRule);
+    const nextOpts = currentOpts.map((o) =>
+      o.id === optId ? { ...o, ...patch } : o
+    );
+    const firstNo = nextOpts.find((o) => !o.opensFields) || nextOpts[0];
+    const firstYes = nextOpts.find((o) => o.opensFields) || nextOpts[nextOpts.length - 1];
+    setEditingRule({
+      ...editingRule,
+      variantOptions: nextOpts,
+      optionNoLabel: firstNo?.label || editingRule.optionNoLabel,
+      optionYesLabel: firstYes?.label || editingRule.optionYesLabel,
+      extraPrice: Number(firstYes?.extraPrice ?? editingRule.extraPrice),
+    });
+  }
+
+  function removeVariantOptionFromRule(optId: string) {
+    if (!editingRule) return;
+    const currentOpts = getNormalizedOptions(editingRule);
+    if (currentOpts.length <= 2) {
+      showNotification("A regra precisa ter pelo menos 2 opções de variante.", "error");
+      return;
+    }
+    const nextOpts = currentOpts.filter((o) => o.id !== optId);
+    const firstNo = nextOpts.find((o) => !o.opensFields) || nextOpts[0];
+    const firstYes = nextOpts.find((o) => o.opensFields) || nextOpts[nextOpts.length - 1];
+    setEditingRule({
+      ...editingRule,
+      variantOptions: nextOpts,
+      optionNoLabel: firstNo?.label || editingRule.optionNoLabel,
+      optionYesLabel: firstYes?.label || editingRule.optionYesLabel,
+      extraPrice: Number(firstYes?.extraPrice ?? editingRule.extraPrice),
+    });
+  }
+
   function addFieldToRule() {
     if (!editingRule) return;
     const newField: CustomFieldConfig = {
@@ -397,6 +544,15 @@ export default function PersonalizaProApp() {
     });
   }
 
+  // Opções ativas no Simulador da Loja Virtual
+  const currentSimOptions = getNormalizedOptions(currentSimRule);
+  const currentSimSelectedOption =
+    currentSimOptions.find((o) => o.id === simSelectedOptionId) ||
+    currentSimOptions.find((o) => o.opensFields) ||
+    currentSimOptions[0] ||
+    null;
+  const simWantsCustomization = Boolean(currentSimSelectedOption?.opensFields);
+
   // Simula a compra de um produto personalizado na Loja Virtual
   async function handleSimulateCustomerPurchase(e: React.FormEvent) {
     e.preventDefault();
@@ -419,15 +575,13 @@ export default function PersonalizaProApp() {
 
     setSimSubmittingOrder(true);
     try {
-      const extraPrice =
-        simWantsCustomization && currentSimRule ? currentSimRule.extraPrice : 0;
+      const extraPrice = Number(currentSimSelectedOption?.extraPrice || 0);
 
-      const variantSelected =
-        simWantsCustomization && currentSimRule
-          ? `${currentSimRule.optionYesLabel}${
-              extraPrice > 0 ? ` (+ ${formatBRL(extraPrice)})` : ""
-            }`
-          : currentSimRule?.optionNoLabel || "Sem personalização";
+      const variantSelected = currentSimSelectedOption
+        ? `${currentSimSelectedOption.label}${
+            extraPrice > 0 ? ` (+ ${formatBRL(extraPrice)})` : ""
+          }`
+        : "Sem personalização";
 
       const res = await fetch("/api/storefront/config", {
         method: "POST",
@@ -517,8 +671,7 @@ export default function PersonalizaProApp() {
 
   // Preço final calculado no Simulador da Loja Virtual
   const simBasePrice = currentSimProduct?.price || 0;
-  const simExtraPrice =
-    simWantsCustomization && currentSimRule ? Number(currentSimRule.extraPrice || 0) : 0;
+  const simExtraPrice = Number(currentSimSelectedOption?.extraPrice || 0);
   const simTotalPrice = simBasePrice + simExtraPrice;
 
   return (
@@ -740,17 +893,10 @@ export default function PersonalizaProApp() {
 
                         <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-500">
                           <span>
-                            {r.fields.length} campo(s) •{" "}
-                            {r.targetType === "all"
-                              ? "Toda a loja"
-                              : r.targetType === "categories"
-                              ? `${r.targetCategoryIds.length} categoria(s)`
-                              : `${r.targetProductIds.length} produto(s)`}
+                            {getNormalizedOptions(r).length} opções • {r.fields.length} campo(s)
                           </span>
                           <span className="font-bold text-nuvem-600">
-                            {r.extraPrice > 0
-                              ? `+ ${formatBRL(r.extraPrice)}`
-                              : "Grátis"}
+                            {formatRulePriceRange(r)}
                           </span>
                         </div>
                       </div>
@@ -782,7 +928,7 @@ export default function PersonalizaProApp() {
                         Template Camiseta de Time
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Pergunta Sim/Não + Nome nas Costas + Número + Acréscimo R$ 35
+                        Múltiplas opções: Lisa (R$ 0), Pequena (+R$ 30) e Grande (+R$ 50)
                       </div>
                     </div>
                   </button>
@@ -1022,20 +1168,30 @@ export default function PersonalizaProApp() {
                       )}
                     </section>
 
-                    {/* PASSO 3: PERGUNTA DA VARIANTE (SIM / NÃO) E ACRÉSCIMO DE VALOR */}
+                    {/* PASSO 3: PERGUNTA DA VARIANTE E MÚLTIPLAS OPÇÕES COM VALORES */}
                     <section className="p-5 rounded-2xl bg-nuvem-50/50 border border-nuvem-100 space-y-4">
-                      <div className="flex items-center gap-2">
-                        <DollarSign className="w-5 h-5 text-nuvem-600" />
-                        <div>
-                          <h3 className="font-bold text-slate-900 text-sm">
-                            Pergunta da Variante (Sim / Não) e Valor Adicional
-                          </h3>
-                          <p className="text-xs text-slate-500">
-                            Se o cliente escolher &quot;Sim&quot;, o app abre os campos de
-                            escrita e soma o valor extra ao produto. Se escolher
-                            &quot;Não&quot;, os campos ficam ocultos.
-                          </p>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <DollarSign className="w-5 h-5 text-nuvem-600" />
+                          <div>
+                            <h3 className="font-bold text-slate-900 text-sm">
+                              Opções da Variante e Valores Adicionais
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Adicione quantas opções quiser (ex: Sem personalização R$ 0,
+                              Personalização Pequena +R$ 30, Personalização Grande +R$ 50).
+                            </p>
+                          </div>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={addVariantOptionToRule}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-nuvem-500 text-white hover:bg-nuvem-600 transition shadow-sm"
+                        >
+                          <Plus className="w-4 h-4" />
+                          Adicionar Opção com Valor
+                        </button>
                       </div>
 
                       <div>
@@ -1051,66 +1207,105 @@ export default function PersonalizaProApp() {
                               variantQuestionLabel: e.target.value,
                             })
                           }
-                          placeholder='Ex: "Deseja fazer gravação?" ou "Deseja personalizar com Nome/Número?"'
+                          placeholder='Ex: "Deseja fazer gravação?" ou "Deseja personalizar sua camiseta?"'
                           className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium bg-white"
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Texto da Opção &quot;SIM&quot; (Abre os campos)
-                          </label>
-                          <input
-                            type="text"
-                            value={editingRule.optionYesLabel}
-                            onChange={(e) =>
-                              setEditingRule({
-                                ...editingRule,
-                                optionYesLabel: e.target.value,
-                              })
-                            }
-                            placeholder="Ex: Sim, quero gravar"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                          />
-                        </div>
+                      {/* Lista Dinâmica de Opções da Variante */}
+                      <div className="space-y-2.5">
+                        {getNormalizedOptions(editingRule).map((opt, idx) => (
+                          <div
+                            key={opt.id}
+                            className="p-3.5 rounded-xl border border-nuvem-200/80 bg-white shadow-sm grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+                          >
+                            <div className="sm:col-span-5">
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                Opção #{idx + 1} (Nome exibido na loja)
+                              </label>
+                              <input
+                                type="text"
+                                value={opt.label}
+                                onChange={(e) =>
+                                  updateVariantOptionInRule(opt.id, {
+                                    label: e.target.value,
+                                  })
+                                }
+                                placeholder="Ex: Personalização Grande"
+                                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+                              />
+                            </div>
 
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Texto da Opção &quot;NÃO&quot; (Oculta os campos)
-                          </label>
-                          <input
-                            type="text"
-                            value={editingRule.optionNoLabel}
-                            onChange={(e) =>
-                              setEditingRule({
-                                ...editingRule,
-                                optionNoLabel: e.target.value,
-                              })
-                            }
-                            placeholder="Ex: Não, sem gravação"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                          />
-                        </div>
+                            <div className="sm:col-span-3">
+                              <label className="block text-[11px] font-bold text-nuvem-700 mb-1">
+                                Acréscimo de Valor (R$)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.50"
+                                min="0"
+                                value={opt.extraPrice}
+                                onChange={(e) =>
+                                  updateVariantOptionInRule(opt.id, {
+                                    extraPrice: parseFloat(e.target.value) || 0,
+                                  })
+                                }
+                                className="w-full px-3 py-2 rounded-lg border border-nuvem-500 text-xs font-bold text-nuvem-700 bg-white"
+                              />
+                            </div>
 
-                        <div>
-                          <label className="block text-xs font-bold text-nuvem-700 mb-1">
-                            Valor Adicional ao escolher &quot;SIM&quot; (R$)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.50"
-                            min="0"
-                            value={editingRule.extraPrice}
-                            onChange={(e) =>
-                              setEditingRule({
-                                ...editingRule,
-                                extraPrice: parseFloat(e.target.value) || 0,
-                              })
-                            }
-                            className="w-full px-3 py-2 rounded-xl border border-nuvem-500 text-sm font-bold text-nuvem-700 bg-white"
-                          />
-                        </div>
+                            <div className="sm:col-span-3 flex items-center pb-2">
+                              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={opt.opensFields}
+                                  onChange={(e) =>
+                                    updateVariantOptionInRule(opt.id, {
+                                      opensFields: e.target.checked,
+                                    })
+                                  }
+                                  className="w-4 h-4 accent-nuvem-500 rounded"
+                                />
+                                <span>Abre campo de escrita</span>
+                              </label>
+                            </div>
+
+                            <div className="sm:col-span-1 flex justify-end pb-1.5">
+                              <button
+                                type="button"
+                                onClick={() => removeVariantOptionFromRule(opt.id)}
+                                title="Remover esta opção"
+                                className="p-2 rounded-lg text-red-500 hover:bg-red-50 transition"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+
+                            <div className="sm:col-span-12 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                              <span>
+                                Como aparecerá na Nuvemshop:{" "}
+                                <strong className="text-slate-800">
+                                  {opt.extraPrice > 0
+                                    ? `${opt.label} (+R$ ${Number(opt.extraPrice)
+                                        .toFixed(2)
+                                        .replace(".", ",")})`
+                                    : opt.label}
+                                </strong>
+                              </span>
+                              <span
+                                className={`font-semibold px-2 py-0.5 rounded-full ${
+                                  opt.opensFields
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {opt.opensFields
+                                  ? "✏️ Mostra campos de texto"
+                                  : "Sem campos de texto"}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-nuvem-100">
@@ -1127,8 +1322,9 @@ export default function PersonalizaProApp() {
                             className="w-4 h-4 accent-nuvem-500 rounded"
                           />
                           <span>
-                            Sincronizar automaticamente variante com preço acrescido (+{" "}
-                            {formatBRL(editingRule.extraPrice)}) no checkout da Nuvemshop
+                            Sincronizar automaticamente todas as{" "}
+                            <strong>{getNormalizedOptions(editingRule).length} opções</strong>{" "}
+                            com seus respectivos preços no checkout da Nuvemshop
                           </span>
                         </label>
 
@@ -1154,13 +1350,12 @@ export default function PersonalizaProApp() {
                       </div>
                     </section>
 
-                    {/* PASSO 4: CAMPOS QUE APARECEM QUANDO O CLIENTE CLICA EM "SIM" */}
+                    {/* PASSO 4: CAMPOS QUE APARECEM QUANDO O CLIENTE CLICA EM UMA OPÇÃO DE PERSONALIZAÇÃO */}
                     <section className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
                           <h3 className="font-bold text-slate-900 text-sm">
-                            Campos que abrem quando o cliente escolhe &quot;
-                            {editingRule.optionYesLabel}&quot;
+                            Campos que abrem ao escolher uma opção personalizada
                           </h3>
                           <p className="text-xs text-slate-500">
                             Adicione quantos campos quiser (frase nas costas, número,
@@ -1363,7 +1558,7 @@ export default function PersonalizaProApp() {
                     onClick={() => {
                       setSimProductId(prod.id);
                       setSimFieldValues({});
-                      setSimWantsCustomization(true);
+                      setSimSelectedOptionId("");
                     }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
                       simProductId === prod.id
@@ -1528,39 +1723,38 @@ export default function PersonalizaProApp() {
                           </span>
                         </div>
 
-                        {/* Botões SIM e NÃO configurados pelo lojista */}
+                        {/* Botões de todas as opções configuradas pelo lojista */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2.5">
-                          <button
-                            type="button"
-                            onClick={() => setSimWantsCustomization(false)}
-                            className={`p-3 rounded-xl border-2 text-left text-xs font-bold transition ${
-                              !simWantsCustomization
-                                ? "border-nuvem-500 bg-nuvem-50 text-nuvem-700"
-                                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                            }`}
-                          >
-                            <div>○ {currentSimRule.optionNoLabel}</div>
-                            <div className="text-[11px] font-normal text-slate-500 mt-0.5">
-                              Sem acréscimo ({formatBRL(simBasePrice)})
-                            </div>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setSimWantsCustomization(true)}
-                            className={`p-3 rounded-xl border-2 text-left text-xs font-bold transition ${
-                              simWantsCustomization
-                                ? "border-nuvem-500 bg-nuvem-50 text-nuvem-700"
-                                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                            }`}
-                          >
-                            <div>● {currentSimRule.optionYesLabel}</div>
-                            <div className="text-[11px] font-semibold text-nuvem-600 mt-0.5">
-                              {currentSimRule.extraPrice > 0
-                                ? `+ ${formatBRL(currentSimRule.extraPrice)} no valor`
-                                : "Grátis"}
-                            </div>
-                          </button>
+                          {currentSimOptions.map((opt) => {
+                            const isSelected = currentSimSelectedOption?.id === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setSimSelectedOptionId(opt.id)}
+                                className={`p-3 rounded-xl border-2 text-left text-xs font-bold transition ${
+                                  isSelected
+                                    ? "border-nuvem-500 bg-nuvem-50 text-nuvem-700"
+                                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                                }`}
+                              >
+                                <div>
+                                  {isSelected ? "●" : "○"} {opt.label}
+                                </div>
+                                <div
+                                  className={`text-[11px] mt-0.5 ${
+                                    opt.extraPrice > 0
+                                      ? "font-semibold text-nuvem-600"
+                                      : "font-normal text-slate-500"
+                                  }`}
+                                >
+                                  {opt.extraPrice > 0
+                                    ? `+ ${formatBRL(opt.extraPrice)} no valor`
+                                    : `Sem acréscimo (${formatBRL(simBasePrice)})`}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 

@@ -1,5 +1,6 @@
 /**
  * PersonalizaPro - Storefront Widget Oficial para Nuvemshop (App ID: 23812)
+ * Suporta múltiplas opções de variante com valores diferentes (ex: Sem estampa R$ 0, Pequena +R$ 30, Grande +R$ 50)
  * Compatível com o CDN da Nuvemshop (apps-scripts.tiendanube.com) e todos os temas (Recife, Amazonas, etc.)
  */
 (function () {
@@ -28,6 +29,113 @@
     scriptUrl.origin.indexOf("nuvemshop.com") === -1
   ) {
     APP_BASE_URL = scriptUrl.origin;
+  }
+
+  function formatBRL(val) {
+    return Number(val || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+  }
+
+  function formatOptionDisplay(opt) {
+    var extra = Number(opt.extraPrice || 0);
+    if (extra > 0) {
+      return opt.label + " (+R$ " + extra.toFixed(2).replace(".", ",") + ")";
+    }
+    return opt.label;
+  }
+
+  function getRuleOptions(rule) {
+    if (rule && Array.isArray(rule.variantOptions) && rule.variantOptions.length > 0) {
+      return rule.variantOptions.map(function (o, idx) {
+        return {
+          id: o.id || "opt-" + idx,
+          label: String(o.label || (o.opensFields ? "Sim" : "Não")),
+          extraPrice: Number(o.extraPrice || 0),
+          opensFields: Boolean(o.opensFields),
+        };
+      });
+    }
+    return [
+      {
+        id: "opt-no",
+        label: (rule && rule.optionNoLabel) || "Não",
+        extraPrice: 0,
+        opensFields: false,
+      },
+      {
+        id: "opt-yes",
+        label: (rule && rule.optionYesLabel) || "Sim",
+        extraPrice: Number((rule && rule.extraPrice) || 0),
+        opensFields: true,
+      },
+    ];
+  }
+
+  function findMatchingOption(txt, options) {
+    var lower = String(txt || "").toLowerCase().trim();
+    if (!lower) return null;
+
+    // 1. Correspondência exata com o texto formatado (ex: "personalização grande (+r$ 50,00)")
+    for (var i = 0; i < options.length; i++) {
+      var fmt = formatOptionDisplay(options[i]).toLowerCase().trim();
+      var lbl = options[i].label.toLowerCase().trim();
+      if (lower === fmt || lower === lbl) return options[i];
+    }
+
+    // 2. Correspondência parcial (ordena pelo label mais longo primeiro para evitar colisões)
+    var sorted = options.slice().sort(function (a, b) {
+      return b.label.length - a.label.length;
+    });
+    for (var j = 0; j < sorted.length; j++) {
+      var l = sorted[j].label.toLowerCase().trim();
+      if (l && lower.indexOf(l) !== -1) return sorted[j];
+    }
+
+    // 3. Fallback heurístico para variantes com "+R$" ou "Sim" / "Não"
+    if (lower.indexOf("(+r$") !== -1 || lower.indexOf("sim,") !== -1 || lower === "sim") {
+      for (var k = 0; k < options.length; k++) {
+        if (options[k].opensFields) return options[k];
+      }
+    }
+    if (
+      lower.indexOf("não") === 0 ||
+      lower.indexOf("nao") === 0 ||
+      lower.indexOf("sem grava") !== -1 ||
+      lower.indexOf("sem estampa") !== -1
+    ) {
+      for (var m = 0; m < options.length; m++) {
+        if (!options[m].opensFields) return options[m];
+      }
+    }
+
+    return null;
+  }
+
+  function detectSelectedNativeOption(formEl, options) {
+    var selectedBtns = formEl.querySelectorAll(
+      "a.js-insta-variant.selected, button.js-insta-variant.selected, .btn-variant.selected"
+    );
+    for (var i = 0; i < selectedBtns.length; i++) {
+      var t = selectedBtns[i].getAttribute("data-option") || selectedBtns[i].textContent || "";
+      var matched = findMatchingOption(t, options);
+      if (matched) return matched;
+    }
+
+    var selects = formEl.querySelectorAll("select.js-variation-option, select[name^='variation']");
+    for (var j = 0; j < selects.length; j++) {
+      var matchedSel = findMatchingOption(selects[j].value, options);
+      if (matchedSel) return matchedSel;
+    }
+
+    var labels = formEl.querySelectorAll(".js-insta-variation-label");
+    for (var k = 0; k < labels.length; k++) {
+      var matchedLbl = findMatchingOption(labels[k].textContent, options);
+      if (matchedLbl) return matchedLbl;
+    }
+
+    return null;
   }
 
   function initWidget() {
@@ -72,72 +180,13 @@
       });
   }
 
-  function formatBRL(val) {
-    return Number(val || 0).toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL",
-    });
-  }
-
-  function isYesOptionText(txt, rule) {
-    var lower = String(txt || "").toLowerCase().trim();
-    var ruleYes = String((rule && rule.optionYesLabel) || "sim").toLowerCase().trim();
-    return (
-      lower.indexOf(ruleYes) !== -1 ||
-      lower.indexOf("sim, gravar") !== -1 ||
-      lower.indexOf("sim, quero") !== -1 ||
-      lower.indexOf("(+r$") !== -1 ||
-      lower === "sim"
-    );
-  }
-
-  function isNoOptionText(txt, rule) {
-    var lower = String(txt || "").toLowerCase().trim();
-    var ruleNo = String((rule && rule.optionNoLabel) || "não").toLowerCase().trim();
-    return (
-      lower.indexOf(ruleNo) !== -1 ||
-      lower.indexOf("não, enviar") !== -1 ||
-      lower.indexOf("nao, enviar") !== -1 ||
-      lower.indexOf("não, sem") !== -1 ||
-      lower.indexOf("não, quero") !== -1 ||
-      lower === "não" ||
-      lower === "nao"
-    );
-  }
-
-  function checkIfNativeYesIsCurrentlySelected(formEl, rule) {
-    // 1. Verifica botões .js-insta-variant.selected
-    var selectedBtns = formEl.querySelectorAll(
-      "a.js-insta-variant.selected, button.js-insta-variant.selected, .btn-variant.selected"
-    );
-    for (var i = 0; i < selectedBtns.length; i++) {
-      var t =
-        selectedBtns[i].getAttribute("data-option") ||
-        selectedBtns[i].textContent ||
-        "";
-      if (isYesOptionText(t, rule)) return true;
-    }
-
-    // 2. Verifica <select class="js-variation-option">
-    var selects = formEl.querySelectorAll("select.js-variation-option, select[name^='variation']");
-    for (var j = 0; j < selects.length; j++) {
-      if (isYesOptionText(selects[j].value, rule)) return true;
-    }
-
-    // 3. Verifica label .js-insta-variation-label
-    var labels = formEl.querySelectorAll(".js-insta-variation-label");
-    for (var k = 0; k < labels.length; k++) {
-      if (isYesOptionText(labels[k].textContent, rule)) return true;
-    }
-
-    return false;
-  }
-
   function mountCustomizationWidget(formEl, rule, storeId, productId) {
     if (document.getElementById("personalizapro-widget-root")) return;
 
+    var options = getRuleOptions(rule);
+
     var state = {
-      wantsCustomization: false,
+      selectedOption: options[0] || null,
       values: {},
       lastFocusedTextInput: null,
     };
@@ -148,55 +197,64 @@
     var hasNativeVariantSelector = false;
 
     nativeVariantButtons.forEach(function (btn) {
-      var optText =
-        btn.getAttribute("data-option") || btn.textContent || "";
-      if (isYesOptionText(optText, rule)) {
+      var optText = btn.getAttribute("data-option") || btn.textContent || "";
+      var matched = findMatchingOption(optText, options);
+      if (matched && matched.opensFields) {
         hasNativeVariantSelector = true;
       }
     });
 
-    var initialNativeYesSelected = checkIfNativeYesIsCurrentlySelected(
-      formEl,
-      rule
-    );
+    var initialNativeOption = detectSelectedNativeOption(formEl, options);
+    if (initialNativeOption) {
+      state.selectedOption = initialNativeOption;
+    }
 
     var container = document.createElement("div");
     container.id = "personalizapro-widget-root";
     container.style.cssText =
       "margin: 14px 0 18px 0; font-family: inherit; clear: both; width: 100%;";
 
-    var extraBadge =
-      rule.extraPrice > 0
-        ? ' <span style="color:#0050c8;font-weight:700;">(+ ' +
-          formatBRL(rule.extraPrice) +
-          ")</span>"
-        : "";
-
     if (hasNativeVariantSelector) {
       container.innerHTML =
         '<div id="ppro-fields-panel" style="display: none; padding: 16px; border: 1.5px solid #1e293b; border-radius: 10px; background: #f8fafc; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">' +
-        '  <div style="font-weight: 700; font-size: 13px; color: #0f172a; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">' +
+        '  <div style="font-weight: 700; font-size: 13px; color: #0f172a; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">' +
         "    <span>✏️ Preencha os dados da sua personalização:</span>" +
-        '    <span style="font-size: 11px; color: #059669; background: #d1fae5; padding: 2px 8px; border-radius: 99px; font-weight: 600;">Gravação Ativa</span>' +
+        '    <span id="ppro-active-badge" style="font-size: 11px; color: #059669; background: #d1fae5; padding: 2px 8px; border-radius: 99px; font-weight: 600;">Personalização Ativa</span>' +
         "  </div>" +
         '  <div id="ppro-fields-list"></div>' +
         "</div>";
     } else {
+      var buttonsHtml = options
+        .map(function (opt) {
+          var badge =
+            opt.extraPrice > 0
+              ? ' <span style="color:#0050c8;font-weight:700;">(+ ' +
+                formatBRL(opt.extraPrice) +
+                ")</span>"
+              : "";
+          return (
+            '<button type="button" class="ppro-opt-btn" data-ppro-opt-id="' +
+            opt.id +
+            '" style="padding: 10px 12px; border-radius: 8px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #334155; font-weight: 600; font-size: 13px; cursor: pointer; text-align: left;">' +
+            opt.label +
+            badge +
+            "</button>"
+          );
+        })
+        .join("");
+
       container.innerHTML =
         '<div style="padding: 16px; border: 1.5px solid #e2e8f0; border-radius: 12px; background: #ffffff;">' +
         '  <div style="font-weight: 700; font-size: 14px; color: #1e293b; margin-bottom: 10px;">' +
         rule.variantQuestionLabel +
         "  </div>" +
-        '  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 4px;">' +
-        '    <button type="button" id="ppro-btn-no" style="padding: 10px 12px; border-radius: 8px; border: 2px solid #0050c8; background: #f0f5ff; color: #0050c8; font-weight: 600; font-size: 13px; cursor: pointer;">' +
-        rule.optionNoLabel +
-        "    </button>" +
-        '    <button type="button" id="ppro-btn-yes" style="padding: 10px 12px; border-radius: 8px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #334155; font-weight: 600; font-size: 13px; cursor: pointer;">' +
-        rule.optionYesLabel +
-        extraBadge +
-        "    </button>" +
+        '  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 4px;">' +
+        buttonsHtml +
         "  </div>" +
         '  <div id="ppro-fields-panel" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed #cbd5e1;">' +
+        '    <div style="margin-bottom: 10px; display: flex; justify-content: flex-end;">' +
+        '      <span id="ppro-active-badge" style="font-size: 11px; color: #059669; background: #d1fae5; padding: 2px 8px; border-radius: 99px; font-weight: 600;">Personalização Ativa</span>' +
+        "    </div>" +
         '    <div id="ppro-fields-list"></div>' +
         "  </div>" +
         "</div>";
@@ -211,10 +269,7 @@
       formEl.querySelector('button[type="submit"]');
 
     if (variantsGroup && variantsGroup.parentNode) {
-      variantsGroup.parentNode.insertBefore(
-        container,
-        variantsGroup.nextSibling
-      );
+      variantsGroup.parentNode.insertBefore(container, variantsGroup.nextSibling);
     } else if (submitBtn && submitBtn.parentNode) {
       submitBtn.parentNode.insertBefore(container, submitBtn);
     } else {
@@ -223,6 +278,7 @@
 
     var fieldsPanel = container.querySelector("#ppro-fields-panel");
     var fieldsList = container.querySelector("#ppro-fields-list");
+    var activeBadge = container.querySelector("#ppro-active-badge");
 
     rule.fields.forEach(function (field) {
       var wrapper = document.createElement("div");
@@ -331,40 +387,43 @@
       fieldsList.appendChild(wrapper);
     });
 
-    function setMode(wantsYes) {
-      state.wantsCustomization = wantsYes;
-      if (wantsYes) {
-        fieldsPanel.style.display = "block";
-      } else {
-        fieldsPanel.style.display = "none";
+    function applySelectedOption(opt) {
+      state.selectedOption = opt;
+      var shouldOpen = Boolean(opt && opt.opensFields);
+
+      fieldsPanel.style.display = shouldOpen ? "block" : "none";
+
+      if (activeBadge && opt) {
+        activeBadge.textContent =
+          opt.extraPrice > 0
+            ? opt.label + " (+ " + formatBRL(opt.extraPrice) + ")"
+            : opt.label;
       }
 
-      var btnNo = container.querySelector("#ppro-btn-no");
-      var btnYes = container.querySelector("#ppro-btn-yes");
-      if (btnNo && btnYes) {
-        if (wantsYes) {
-          btnYes.style.border = "2px solid #0050c8";
-          btnYes.style.background = "#f0f5ff";
-          btnYes.style.color = "#0050c8";
-          btnNo.style.border = "1.5px solid #cbd5e1";
-          btnNo.style.background = "#ffffff";
-          btnNo.style.color = "#334155";
-        } else {
-          btnNo.style.border = "2px solid #0050c8";
-          btnNo.style.background = "#f0f5ff";
-          btnNo.style.color = "#0050c8";
-          btnYes.style.border = "1.5px solid #cbd5e1";
-          btnYes.style.background = "#ffffff";
-          btnYes.style.color = "#334155";
-        }
-      }
+      var customBtns = container.querySelectorAll(".ppro-opt-btn");
+      customBtns.forEach(function (b) {
+        var isSel = opt && b.getAttribute("data-ppro-opt-id") === opt.id;
+        b.style.border = isSel ? "2px solid #0050c8" : "1.5px solid #cbd5e1";
+        b.style.background = isSel ? "#f0f5ff" : "#ffffff";
+        b.style.color = isSel ? "#0050c8" : "#334155";
+      });
     }
 
-    if (initialNativeYesSelected) {
-      setMode(true);
-    }
+    // Inicializa estado visual com a opção atualmente ativa
+    applySelectedOption(state.selectedOption);
 
-    // Monitora cliques e mudanças nas variantes nativas do tema
+    // Cliques nos botões do próprio widget (quando não há variante nativa)
+    container.querySelectorAll(".ppro-opt-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var optId = b.getAttribute("data-ppro-opt-id");
+        var found = options.find(function (o) {
+          return o.id === optId;
+        });
+        if (found) applySelectedOption(found);
+      });
+    });
+
+    // Monitora cliques nos botões nativos do tema (ex: Recife `.js-insta-variant`)
     document.addEventListener("click", function (ev) {
       var btn =
         ev.target &&
@@ -374,38 +433,25 @@
         );
       if (!btn) return;
       var txt = btn.getAttribute("data-option") || btn.textContent || "";
-      if (isYesOptionText(txt, rule)) {
-        setMode(true);
-      } else if (isNoOptionText(txt, rule)) {
-        setMode(false);
+      var matched = findMatchingOption(txt, options);
+      if (matched) {
+        applySelectedOption(matched);
       }
     });
 
     formEl.addEventListener("change", function (ev) {
       var t = ev.target;
       if (t && t.tagName === "SELECT") {
-        var valText = t.value || "";
-        if (isYesOptionText(valText, rule)) {
-          setMode(true);
-        } else if (isNoOptionText(valText, rule)) {
-          setMode(false);
+        var matched = findMatchingOption(t.value || "", options);
+        if (matched) {
+          applySelectedOption(matched);
         }
       }
     });
 
-    var btnNoEl = container.querySelector("#ppro-btn-no");
-    var btnYesEl = container.querySelector("#ppro-btn-yes");
-    if (btnNoEl && btnYesEl) {
-      btnNoEl.addEventListener("click", function () {
-        setMode(false);
-      });
-      btnYesEl.addEventListener("click", function () {
-        setMode(true);
-      });
-    }
-
     var submitHandler = function (e) {
-      if (!state.wantsCustomization) return;
+      var opt = state.selectedOption;
+      if (!opt || !opt.opensFields) return;
 
       for (var i = 0; i < rule.fields.length; i++) {
         var f = rule.fields[i];
@@ -426,12 +472,10 @@
         cartId: (LS_NOW.cart && LS_NOW.cart.id) || "",
         productId: productId,
         productName: document.title,
-        variantSelected:
-          rule.optionYesLabel +
-          (rule.extraPrice > 0 ? " (+ " + formatBRL(rule.extraPrice) + ")" : ""),
+        variantSelected: formatOptionDisplay(opt),
         ruleId: rule.id,
         ruleName: rule.name,
-        extraPrice: rule.extraPrice,
+        extraPrice: Number(opt.extraPrice || 0),
         values: state.values,
       };
 
