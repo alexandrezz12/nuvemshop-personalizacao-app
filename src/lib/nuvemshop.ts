@@ -109,23 +109,36 @@ export async function fetchStoreInfo(storeId: string | number, accessToken: stri
 }
 
 /**
- * Sincroniza produtos e categorias reais da loja Nuvemshop
+ * Sincroniza produtos (com paginação completa) e categorias reais da loja Nuvemshop
  */
 export async function syncStoreCatalog(
   storeId: string,
   accessToken: string
 ): Promise<{ products: CatalogItem[]; categories: CategoryItem[] }> {
-  const [rawCategories, rawProducts] = await Promise.all([
-    nuvemshopRequest<any[]>(storeId, accessToken, "/categories?per_page=100").catch(() => []),
-    nuvemshopRequest<any[]>(storeId, accessToken, "/products?per_page=100").catch(() => []),
-  ]);
+  const rawCategories = await nuvemshopRequest<any[]>(
+    storeId,
+    accessToken,
+    "/categories?per_page=200"
+  ).catch(() => []);
+
+  const rawProducts: any[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const batch = await nuvemshopRequest<any[]>(
+      storeId,
+      accessToken,
+      `/products?per_page=200&page=${page}`
+    ).catch(() => []);
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    rawProducts.push(...batch);
+    if (batch.length < 200) break;
+  }
 
   const categories: CategoryItem[] = (rawCategories || []).map((c: any) => ({
     id: String(c.id),
     name: c.name?.pt || c.name?.es || c.name?.en || "Categoria",
   }));
 
-  const products: CatalogItem[] = (rawProducts || []).map((p: any) => {
+  const products: CatalogItem[] = rawProducts.map((p: any) => {
     const firstVariant = p.variants?.[0];
     const catIds = (p.categories || []).map((c: any) => String(c.id));
     const catNames = (p.categories || []).map(
@@ -143,6 +156,37 @@ export async function syncStoreCatalog(
   });
 
   return { products, categories };
+}
+
+/**
+ * Busca todos os produtos pertencentes às categorias selecionadas diretamente na API da Nuvemshop
+ */
+export async function fetchProductsByCategoryIds(
+  storeId: string,
+  accessToken: string,
+  categoryIds: string[]
+): Promise<Array<{ id: string; name: string }>> {
+  const seen = new Map<string, string>();
+  const numericCatIds = categoryIds.filter((id) => /^\d+$/.test(String(id)));
+
+  for (const catId of numericCatIds) {
+    for (let page = 1; page <= 3; page++) {
+      const batch = await nuvemshopRequest<any[]>(
+        storeId,
+        accessToken,
+        `/products?category_id=${encodeURIComponent(catId)}&per_page=200&page=${page}`
+      ).catch(() => []);
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      for (const p of batch) {
+        const pid = String(p.id);
+        const pname = p.name?.pt || p.name?.es || p.name?.en || `Produto #${pid}`;
+        seen.set(pid, pname);
+      }
+      if (batch.length < 200) break;
+    }
+  }
+
+  return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
 }
 
 /**

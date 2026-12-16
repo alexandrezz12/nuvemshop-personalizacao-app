@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CustomizationRule, getDb, saveDb, VariantOptionConfig } from "@/lib/db";
-import { syncPriceVariantsToNuvemshopProduct } from "@/lib/nuvemshop";
+import {
+  fetchProductsByCategoryIds,
+  syncPriceVariantsToNuvemshopProduct,
+} from "@/lib/nuvemshop";
 
 export async function GET() {
   const db = getDb();
@@ -20,7 +23,15 @@ export async function POST(req: NextRequest) {
     const db = getDb();
 
     const activeStoreId =
-      Object.keys(db.stores).find((id) => id !== "demo-store") || "demo-store";
+      Object.keys(db.stores).find(
+        (id) => id !== "demo-store" && Boolean(db.stores[id]?.accessToken)
+      ) || "demo-store";
+
+    // Sempre vincula à loja real conectada caso o template tenha vindo com "demo-store"
+    const resolvedStoreId =
+      body.storeId && body.storeId !== "demo-store" && db.stores[body.storeId]
+        ? body.storeId
+        : activeStoreId;
 
     // Normaliza as múltiplas opções de variante (ex: Sem personalização, Pequena +R$ 30, Grande +R$ 50)
     const rawOptions: VariantOptionConfig[] =
@@ -47,17 +58,51 @@ export async function POST(req: NextRequest) {
           ];
 
     const firstNoOpt = rawOptions.find((o) => !o.opensFields) || rawOptions[0];
-    const firstYesOpt = rawOptions.find((o) => o.opensFields) || rawOptions[rawOptions.length - 1];
+    const firstYesOpt =
+      rawOptions.find((o) => o.opensFields) || rawOptions[rawOptions.length - 1];
+
+    const store = db.stores[resolvedStoreId];
+    let targetProductIds: string[] = Array.isArray(body.targetProductIds)
+      ? [...body.targetProductIds]
+      : [];
+    let targetProductNames: string[] = Array.isArray(body.targetProductNames)
+      ? [...body.targetProductNames]
+      : [];
+    const targetCategoryIds: string[] = Array.isArray(body.targetCategoryIds)
+      ? body.targetCategoryIds
+      : [];
+
+    // Se a regra for por Categoria e houver loja conectada, garante buscar TODOS os produtos reais daquelas categorias
+    if (
+      (body.targetType || "products") === "categories" &&
+      store?.accessToken &&
+      targetCategoryIds.length > 0
+    ) {
+      const catProducts = await fetchProductsByCategoryIds(
+        store.storeId,
+        store.accessToken,
+        targetCategoryIds
+      );
+      if (catProducts.length > 0) {
+        const mergedIds = new Set([...targetProductIds, ...catProducts.map((p) => p.id)]);
+        const mergedNames = new Set([
+          ...targetProductNames,
+          ...catProducts.map((p) => p.name),
+        ]);
+        targetProductIds = Array.from(mergedIds);
+        targetProductNames = Array.from(mergedNames);
+      }
+    }
 
     const newRule: CustomizationRule = {
       id: body.id || `rule-${Date.now()}`,
-      storeId: body.storeId || activeStoreId,
+      storeId: resolvedStoreId,
       name: body.name || "Nova Regra de Personalização",
       active: body.active ?? true,
       targetType: body.targetType || "products",
-      targetProductIds: body.targetProductIds || [],
-      targetProductNames: body.targetProductNames || [],
-      targetCategoryIds: body.targetCategoryIds || [],
+      targetProductIds,
+      targetProductNames,
+      targetCategoryIds,
       targetCategoryNames: body.targetCategoryNames || [],
       variantQuestionLabel:
         body.variantQuestionLabel || "Deseja personalizar este produto?",
@@ -83,15 +128,17 @@ export async function POST(req: NextRequest) {
     saveDb(db);
 
     // Se a loja estiver conectada com token real e syncVariantToNuvemshop estiver ativo, sincroniza as variantes de preço
-    const store = db.stores[newRule.storeId];
     const syncResults: string[] = [];
+    const numericProductIds = newRule.targetProductIds.filter((id) =>
+      /^\d+$/.test(String(id))
+    );
     if (
       store &&
       store.accessToken &&
       newRule.syncVariantToNuvemshop &&
-      newRule.targetProductIds.length > 0
+      numericProductIds.length > 0
     ) {
-      for (const prodId of newRule.targetProductIds) {
+      for (const prodId of numericProductIds) {
         try {
           const res = await syncPriceVariantsToNuvemshopProduct(
             store.storeId,

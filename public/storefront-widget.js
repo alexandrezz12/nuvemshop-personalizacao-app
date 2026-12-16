@@ -93,17 +93,29 @@
       if (l && lower.indexOf(l) !== -1) return sorted[j];
     }
 
-    // 3. Fallback heurístico para variantes com "+R$" ou "Sim" / "Não"
-    if (lower.indexOf("(+r$") !== -1 || lower.indexOf("sim,") !== -1 || lower === "sim") {
+    // 3. Fallback heurístico para variantes com "+R$", "Sim (...)", "Sim, ..." ou "Não"
+    if (
+      lower.indexOf("(+r$") !== -1 ||
+      /^sim\b/i.test(lower) ||
+      lower.indexOf("com grava") !== -1 ||
+      lower.indexOf("com personaliza") !== -1
+    ) {
       for (var k = 0; k < options.length; k++) {
-        if (options[k].opensFields) return options[k];
+        if (options[k].opensFields) {
+          return {
+            id: options[k].id,
+            label: String(txt || options[k].label).trim(),
+            extraPrice: options[k].extraPrice,
+            opensFields: true,
+          };
+        }
       }
     }
     if (
-      lower.indexOf("não") === 0 ||
-      lower.indexOf("nao") === 0 ||
+      /^n[aã]o\b/i.test(lower) ||
       lower.indexOf("sem grava") !== -1 ||
-      lower.indexOf("sem estampa") !== -1
+      lower.indexOf("sem estampa") !== -1 ||
+      lower.indexOf("sem personaliza") !== -1
     ) {
       for (var m = 0; m < options.length; m++) {
         if (!options[m].opensFields) return options[m];
@@ -161,13 +173,36 @@
 
     if (!productForm) return;
 
-    fetch(
+    // Coleta category_ids da URL (ex: ?entry_category_id=38852539) e da pergunta nativa de variante na página
+    var pageParams = new URLSearchParams(window.location.search || "");
+    var detectedCategoryIds = [];
+    var entryCatId = pageParams.get("entry_category_id");
+    if (entryCatId) detectedCategoryIds.push(entryCatId);
+
+    var detectedVariantQuestion = "";
+    var formLabels = productForm.querySelectorAll("label.form-label");
+    formLabels.forEach(function (lbl) {
+      var t = (lbl.textContent || "").toLowerCase();
+      if (t.indexOf("personaliza") !== -1 || t.indexOf("grava") !== -1) {
+        detectedVariantQuestion = lbl.textContent.trim();
+      }
+    });
+
+    var queryUrl =
       APP_BASE_URL +
-        "/api/storefront/config?store_id=" +
-        encodeURIComponent(storeId) +
-        "&product_id=" +
-        encodeURIComponent(productId)
-    )
+      "/api/storefront/config?store_id=" +
+      encodeURIComponent(storeId) +
+      "&product_id=" +
+      encodeURIComponent(productId);
+
+    if (detectedCategoryIds.length > 0) {
+      queryUrl += "&category_ids=" + encodeURIComponent(detectedCategoryIds.join(","));
+    }
+    if (detectedVariantQuestion) {
+      queryUrl += "&variant_question=" + encodeURIComponent(detectedVariantQuestion);
+    }
+
+    fetch(queryUrl)
       .then(function (res) {
         return res.json();
       })
@@ -191,6 +226,7 @@
       lastFocusedTextInput: null,
     };
 
+    // Verifica se o cliente selecionou uma variante que contém "frase" para mostrar/ajustar o campo de texto se existir
     var nativeVariantButtons = formEl.querySelectorAll(
       "a.js-insta-variant, button.js-insta-variant, .btn-variant, [data-option]"
     );

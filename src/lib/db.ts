@@ -191,8 +191,8 @@ const DEFAULT_DB: DatabaseSchema = {
       targetType: "categories",
       targetProductIds: ["prod-101", "prod-102"],
       targetProductNames: ["Camisa Oficial Seleção 2026 - Torcedor", "Camisa Retrô Clássica 1994"],
-      targetCategoryIds: ["cat-camisetas"],
-      targetCategoryNames: ["Camisetas de Time"],
+      targetCategoryIds: ["cat-camisetas", "38852539"],
+      targetCategoryNames: ["Camisetas de Time", "CAMISETA DE TIME"],
       variantQuestionLabel: "Deseja personalizar sua camiseta?",
       variantOptions: [
         {

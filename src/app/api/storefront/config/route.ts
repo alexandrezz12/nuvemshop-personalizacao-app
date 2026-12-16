@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, OrderCustomizationRecord, saveDb } from "@/lib/db";
+import { nuvemshopRequest } from "@/lib/nuvemshop";
+
+const productCategoryCache = new Map<string, { catIds: string[]; expiresAt: number }>();
 
 /**
- * GET /api/storefront/config?store_id=...&product_id=...&category_ids=cat1,cat2
+ * GET /api/storefront/config?store_id=...&product_id=...&category_ids=cat1,cat2&variant_question=...
  * Chamado pelo script da loja virtual (Storefront) quando o cliente abre a página de um produto.
  * Retorna a regra de personalização que deve aparecer naquele produto ou categoria.
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
+  const storeId = searchParams.get("store_id") || "";
   const productId = searchParams.get("product_id") || "";
+  const variantQuestion = (searchParams.get("variant_question") || "").toLowerCase();
   const categoryIdsParam = searchParams.get("category_ids") || "";
   const categoryIds = categoryIdsParam
     .split(",")
@@ -18,29 +23,85 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   const activeRules = db.rules.filter((r) => r.active);
 
-  // Encontra a regra aplicável para o produto selecionado ou sua categoria
-  const matchingRule = activeRules.find((rule) => {
-    if (rule.targetType === "all") return true;
-    if (
-      rule.targetType === "products" &&
-      productId &&
-      rule.targetProductIds.includes(String(productId))
-    ) {
-      return true;
-    }
-    if (rule.targetType === "categories") {
-      if (productId && rule.targetProductIds.includes(String(productId))) {
-        return true;
-      }
+  const findMatch = (cats: string[]) =>
+    activeRules.find((rule) => {
+      if (rule.targetType === "all") return true;
       if (
-        categoryIds.length > 0 &&
-        categoryIds.some((cId) => rule.targetCategoryIds.includes(String(cId)))
+        rule.targetType === "products" &&
+        productId &&
+        rule.targetProductIds.includes(String(productId))
       ) {
         return true;
       }
+      if (rule.targetType === "categories") {
+        if (productId && rule.targetProductIds.includes(String(productId))) {
+          return true;
+        }
+        if (
+          cats.length > 0 &&
+          cats.some((cId) => rule.targetCategoryIds.includes(String(cId)))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+  let matchingRule = findMatch(categoryIds);
+
+  // Fallback 1: Se ainda não bateu, mas o produto existe na loja conectada, busca as categorias reais do produto na API da Nuvemshop
+  if (!matchingRule && productId && /^\d+$/.test(productId)) {
+    const store =
+      (storeId && db.stores[storeId]?.accessToken ? db.stores[storeId] : null) ||
+      Object.values(db.stores).find((s) => s.storeId !== "demo-store" && s.accessToken);
+
+    if (store?.accessToken) {
+      const cacheKey = `${store.storeId}:${productId}`;
+      const cached = productCategoryCache.get(cacheKey);
+      let realCatIds: string[] = [];
+
+      if (cached && cached.expiresAt > Date.now()) {
+        realCatIds = cached.catIds;
+      } else {
+        try {
+          const prod = await nuvemshopRequest<any>(
+            store.storeId,
+            store.accessToken,
+            `/products/${productId}`
+          );
+          realCatIds = (prod?.categories || []).map((c: any) => String(c.id));
+          productCategoryCache.set(cacheKey, {
+            catIds: realCatIds,
+            expiresAt: Date.now() + 1000 * 60 * 5,
+          });
+        } catch {
+          // ignora erro de consulta externa
+        }
+      }
+
+      if (realCatIds.length > 0) {
+        matchingRule = findMatch([...categoryIds, ...realCatIds]);
+      }
     }
-    return false;
-  });
+  }
+
+  // Fallback 2: Se a página do produto já exibe uma variante nativa de personalização/gravação (ex: "Deseja personalizar ?"),
+  // casa com a regra ativa correspondente para garantir que os campos de texto sempre abram!
+  if (!matchingRule && variantQuestion) {
+    if (variantQuestion.includes("grava")) {
+      matchingRule = activeRules.find(
+        (r) =>
+          r.previewStyle === "ring" ||
+          r.variantQuestionLabel.toLowerCase().includes("grava")
+      );
+    } else if (variantQuestion.includes("personaliza")) {
+      matchingRule = activeRules.find(
+        (r) =>
+          r.previewStyle === "jersey" ||
+          r.variantQuestionLabel.toLowerCase().includes("personaliza")
+      );
+    }
+  }
 
   return NextResponse.json({
     matched: Boolean(matchingRule),

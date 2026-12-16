@@ -165,10 +165,13 @@ export default function PersonalizaProApp() {
 
   // Templates prontos para criar em 1 clique
   function applyPresetTemplate(preset: "jersey" | "ring" | "blank") {
+    const activeStoreId =
+      Object.values(stores).find((s) => s.storeId !== "demo-store" && s.accessToken)
+        ?.storeId || "demo-store";
     if (preset === "jersey") {
       setEditingRule({
         id: `rule-${Date.now()}`,
-        storeId: "demo-store",
+        storeId: activeStoreId,
         name: "Personalização Camiseta de Time (Nome e Número)",
         active: true,
         targetType: "categories",
@@ -233,7 +236,7 @@ export default function PersonalizaProApp() {
     } else if (preset === "ring") {
       setEditingRule({
         id: `rule-${Date.now()}`,
-        storeId: "demo-store",
+        storeId: activeStoreId,
         name: "Gravação Interna a Laser em Alianças",
         active: true,
         targetType: "categories",
@@ -320,7 +323,7 @@ export default function PersonalizaProApp() {
     } else {
       setEditingRule({
         id: `rule-${Date.now()}`,
-        storeId: "demo-store",
+        storeId: activeStoreId,
         name: "Nova Regra de Personalização",
         active: true,
         targetType: "products",
